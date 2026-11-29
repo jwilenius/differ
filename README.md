@@ -5,28 +5,28 @@ IntelliJ-style Git commit diff viewer and three-way merge conflict resolver for 
 > [!NOTE]
 > This was 100% vibe-coded, but the vibes were heavily curated; Claude on a leash.
 
-_jw-differ is short for "just-working-differ" or "jim-wilenius-differ" — take your pick._
+_jw-differ is short for "just-working-differ" or "jim-wilenius-differ"; take your pick._
 
 Two workflows: review the combined changes of any set of commits, and resolve merge conflicts.
 
 Both also open from VS Code's [Source Control](#uncommitted-changes-in-source-control) view: each changed or conflicted file gets a jw-differ icon.
 
 > [!NOTE]
-> **Colour themes and syntax highlighting.** Locally, jw-differ's views use the active colour theme and the grammars of
+> **Color themes and syntax highlighting.** Locally, jw-differ's views use the active color theme and the grammars of
 > your installed extensions. In a remote window (SSH, WSL, containers) jw-differ runs on the remote, but VS Code runs
-> colour themes and grammar-only extensions in the local window, so jw-differ cannot see them. jw-differ therefore
+> color themes and grammar-only extensions in the local window, so jw-differ cannot see them. jw-differ therefore
 > ships copies of VS Code's default themes and of the grammars of its built-in grammar-only language extensions:
 >
-> - A colour theme jw-differ cannot see falls back to VS Code's default theme of the same kind (light, dark or high
+> - A color theme jw-differ cannot see falls back to VS Code's default theme of the same kind (light, dark or high
 >   contrast), with one notice per theme.
 > - A language with no grammar on the remote uses the bundled grammar. Language extensions with code run on the
 >   remote, so their grammars are used. Locally the bundled grammars are not used: a language VS Code has no enabled
->   grammar for stays uncoloured, as in the editor.
+>   grammar for stays uncolored, as in the editor.
 > - Output → **jw-differ History** logs each theme replaced by a default and each language that had no grammar.
 
 ## Git commit history and diff viewing
 
-Select any subset of commits — including non-adjacent ones — and see exactly what those commits change, with nothing from the commits in between.
+Select any subset of commits (including non-adjacent ones) and see exactly what those commits change, with nothing from the commits in between.
 Double-click a file to open its diff in jw-differ's [side-by-side diff view](#the-diff-view), or in VS Code's diff editor when `jwDiffer.historyDiffViewer` is `native`.
 
 ![jw-differ Git History panel with Staged changes and Unstaged changes rows above HEAD and the Select branch button next to the branch filter, below an open two-way diff of src/inventory.ts](docs/images/history-view.png)
@@ -72,9 +72,9 @@ Each row's subject starts with a dot: filled for a commit, a hollow ring for a m
 | Double-click or `Enter` on file | Open its diff (base ↔ result) in the editor         |
 
 - **Search** filters by subject or hash (literal, case-insensitive); the branch filter shows commits reachable from that branch.
-  Filtering never changes the selection — selected commits it hides are counted next to the selection.
+  Filtering never changes the selection: selected commits it hides are counted next to the selection.
 - The branch filter starts on **Checked out branch** (each worktree's own, named in the option), which follows HEAD on every load and refresh: a new commit, or checking out another branch, moves it along.
-  While HEAD is detached it shows HEAD's commit history, labelled **Checked out (detached HEAD)**; while HEAD is older than the loaded commits it shows all branches.
+  While HEAD is detached it shows HEAD's commit history, labeled **Checked out (detached HEAD)**; while HEAD is older than the loaded commits it shows all branches.
   A branch you pick, or **All branches**, is kept per repository for the session and follows that branch as it moves; if the branch is deleted or no longer loaded, it shows all branches.
   Pick **Checked out branch** to follow HEAD again.
 - Click the branch filter (or focus it and press `Enter`, `Space` or `Alt`+`↓`, or just start typing) and type to narrow the list: a branch matches when it contains the typed letters in order, ignoring case; they need not be adjacent (`fjl` finds `feature/JIRA-1-cache-login`).
@@ -136,7 +136,7 @@ _**Staged changes** and **Unstaged changes** selected together replay on HEAD, S
   The replay order is listed in the panel.
 - The file list shows the net change from base to result: additions, deletions, modifications, renames, mode changes, binary files and submodules.
   Changes that cancel out disappear; if everything cancels, the panel says so.
-- The file shown in the diff view is marked in the list with the selection colour and a bar on its left, and the mark follows F7 / Shift+F7 to the next or previous file, scrolling it into view.
+- The file shown in the diff view is marked in the list with the selection color and a bar on its left, and the mark follows F7 / Shift+F7 to the next or previous file, scrolling it into view.
   Closing the diff tab, or a selection that no longer lists the file, clears the mark and the row's focus.
 - If a selected commit depends on a commit you left out and cannot be applied, replay stops at that commit and lists the conflicting paths.
   No partial result is shown; change the selection or base and it retries.
@@ -153,14 +153,14 @@ _One commit's changes to `src/inventory.ts`: added lines green, modified lines b
 
 - No filler rows.
   Each side shows only its own lines; inserted lines are one green block on the new side and a thin line between the rows of the old side, joined by a curved band.
-  Deleted lines are grey, modified lines blue with the changed words in a darker shade (turn that off with `jwDiffer.wordLevelHighlighting`, see [Settings](#settings)).
-- Both panes scroll together, keeping corresponding blocks level; F7 / Shift+F7, or the ↓/↑ toolbar buttons, jump between differences, and the difference jumped to is outlined in the focus colour on both sides, with its band, as the current one.
-  The toolbar numbers it: `2 / 7 differences` (`– / 7` after a re-render, such as a colour theme change, or when the same comparison is reopened at its saved scroll position, until the next jump).
-- The overview ruler at the right edge marks every difference of the whole file in the editor's overview ruler colour for its kind (added, deleted or modified), the current one outlined, with a shaded box over the part on screen; click it to jump there or drag the box to scroll.
+  Deleted lines are gray, modified lines blue with the changed words in a darker shade (turn that off with `jwDiffer.wordLevelHighlighting`, see [Settings](#settings)).
+- Both panes scroll together, keeping corresponding blocks level; F7 / Shift+F7, or the ↓/↑ toolbar buttons, jump between differences, and the difference jumped to is outlined in the focus color on both sides, with its band, as the current one.
+  The toolbar numbers it: `2 / 7 differences` (`– / 7` after a re-render, such as a color theme change, or when the same comparison is reopened at its saved scroll position, until the next jump).
+- The overview ruler at the right edge marks every difference of the whole file in the editor's overview ruler color for its kind (added, deleted or modified), the current one outlined, with a shaded box over the part on screen; click it to jump there or drag the box to scroll.
 - F7 at the last difference shows "Press F7 again to go to the next file"; pressing F7 again within 2.5 s opens the next file of the panel's **Changed files** list (same comparison) at its first difference.
-  Shift+F7 at the first difference does the same towards the previous file, landing on its last difference.
+  Shift+F7 at the first difference does the same toward the previous file, landing on its last difference.
   While the files are read, the hint says "Opening the next file…" / "Opening the previous file…".
-  Files with no text difference to show (binary, too large, not UTF-8, rename- or mode-only) are skipped; with no file left to open that way, or behind twenty too-large or non-UTF-8 files in a row, the hint says "No more files" / "No previous files", and the diff no longer offers that direction, even after a colour theme change redraws it.
+  Files with no text difference to show (binary, too large, not UTF-8, rename- or mode-only) are skipped; with no file left to open that way, or behind twenty too-large or non-UTF-8 files in a row, the hint says "No more files" / "No previous files", and the diff no longer offers that direction, even after a color theme change redraws it.
   The `↑`/`↓` buttons stay within the file, and the built-in diff editor keeps VS Code's own F7.
   Once the comparison has changed, as after another selection, stepping to another file says so instead; open the file again from the updated list.
 - `Ctrl+F` (`Cmd+F`) opens VS Code's find widget over both sides, off-screen lines included (not the line numbers); `Enter` / `Shift+Enter` go to the next / previous match, `Escape` closes it and returns the keys to the diff.
@@ -171,10 +171,10 @@ _One commit's changes to `src/inventory.ts`: added lines green, modified lines b
   The line follows later commits and unsaved edits to wherever it is now, or the nearest line if it is gone.
   A file deleted on the right side, or since deleted or renamed in the working tree, gets a short message instead.
   F4 elsewhere in VS Code is unchanged.
-- Syntax colouring uses the grammars of your installed VS Code extensions and the active colour theme (including `editor.tokenColorCustomizations` → `textMateRules`), and follows theme changes.
-  Semantic colouring from language servers is not applied, so some identifiers can differ slightly from the editor.
-  Files over 500 000 characters, or that take more than about 2 seconds to colour, are shown partly or wholly uncoloured.
-  Remote windows: see the note on colour themes and syntax highlighting at the top.
+- Syntax coloring uses the grammars of your installed VS Code extensions and the active color theme (including `editor.tokenColorCustomizations` → `textMateRules`), and follows theme changes.
+  Semantic coloring from language servers is not applied, so some identifiers can differ slightly from the editor.
+  Files over 500 000 characters, or that take more than about 2 seconds to color, are shown partly or wholly uncolored.
+  Remote windows: see the note on color themes and syntax highlighting at the top.
 - jw-differ's diff view reuses one tab: opening another file replaces the one shown.
 - **Open in VS Code diff** shows the same comparison in the built-in diff editor.
   Set `jwDiffer.historyDiffViewer` to `native` to always use it for files opened from the Git History panel.
@@ -267,18 +267,18 @@ Each side is diffed against the base.
 A **change** is a block only one side touched; a **conflict** is a block both sides touched differently.
 The toolbar reports `N changes. M conflicts.`, then `All changes have been processed.`
 
-| Colour | Meaning                                      |
-| ------ | -------------------------------------------- |
-| Red    | Conflict — both sides changed the block      |
-| Blue   | Modified — the side changed base lines       |
-| Green  | Added — the side has lines the base lacks    |
-| Grey   | Deleted — the base has lines the side lacks  |
-| None   | Unchanged, or that side is already processed |
+| Color | Meaning                                      |
+| ----- | -------------------------------------------- |
+| Red   | Conflict: both sides changed the block       |
+| Blue  | Modified: the side changed base lines        |
+| Green | Added: the side has lines the base lacks     |
+| Gray  | Deleted: the base has lines the side lacks   |
+| None  | Unchanged, or that side is already processed |
 
 Lines get a soft tint; gutters, ribbons and changed words a stronger shade.
-Light and high-contrast themes have their own palettes; all of them can be changed (see [Customizing colours](#customizing-colours)).
+Light and high-contrast themes have their own palettes; all of them can be changed (see [Customizing colors](#customizing-colors)).
 
-The overview ruler at the right edge marks every unprocessed change and conflict of the whole result in the editor's overview ruler colours (conflicts in its error colour), the current one outlined, with a shaded box over the part on screen; click it to jump there or drag the box to scroll.
+The overview ruler at the right edge marks every unprocessed change and conflict of the whole result in the editor's overview ruler colors (conflicts in its error color), the current one outlined, with a shaded box over the part on screen; click it to jump there or drag the box to scroll.
 
 ![The same merge view in the Light Modern theme](docs/images/merge-view-light.png)
 
@@ -323,7 +323,7 @@ Undo and redo redraw the page with the caret where the step changed the result; 
 Edit → Undo and Redo from the menu bar work only with the native title bar (`"window.titleBarStyle": "native"`); each drawn page gives the webview one hidden step of each, so they reach the merge's history on a freshly drawn page too.
 With the custom title bar, VS Code moves focus to the menu bar before running the command, so it never reaches the merge view; no stable extension API can route it (verified in VS Code 1.90 and 1.146).
 
-Scrolling is synchronised across the three panes, aligned on the blocks.
+Scrolling is synchronized across the three panes, aligned on the blocks.
 
 ## Settings
 
@@ -333,32 +333,32 @@ Scrolling is synchronised across the three panes, aligned on the blocks.
 | `jwDiffer.historyMaxCommits`     | `20000`    | Most commits the Git History panel loads, minimum 100; see [Selecting commits](#selecting-commits)                                                         |
 | `jwDiffer.wordLevelHighlighting` | `true`     | Highlights the changed words inside modified lines, in the two-way diff and the merge view; applies to views drawn after the change                        |
 
-Change colours are theme colours, not settings: see [Customizing colours](#customizing-colours).
+Change colors are theme colors, not settings: see [Customizing colors](#customizing-colors).
 
-## Customizing colours
+## Customizing colors
 
-The change colours of the two-way diff and the merge view are theme colours: each has a default per theme kind, and `workbench.colorCustomizations` in `settings.json` overrides them for every theme or, under `"[Theme Name]"`, for one theme.
+The change colors of the two-way diff and the merge view are theme colors: each has a default per theme kind, and `workbench.colorCustomizations` in `settings.json` overrides them for every theme or, under `"[Theme Name]"`, for one theme.
 Open views repaint when the setting changes.
-Colour themes can set the same ids in their `colors`.
+Color themes can set the same ids in their `colors`.
 
 | Id                                       | Paints                                                                    | Dark      | Light     | High contrast |
 | ---------------------------------------- | ------------------------------------------------------------------------- | --------- | --------- | ------------- |
 | `jwDiffer.diffAddedBackground`           | Two-way diff: added lines (green), their line numbers and ribbons         | `#2f4337` | `#e3f3e6` | `#1b3323`     |
-| `jwDiffer.diffDeletedBackground`         | Two-way diff: deleted lines (grey), their line numbers and ribbons        | `#484a4a` | `#ebebeb` | `#3a3a3a`     |
+| `jwDiffer.diffDeletedBackground`         | Two-way diff: deleted lines (gray), their line numbers and ribbons        | `#484a4a` | `#ebebeb` | `#3a3a3a`     |
 | `jwDiffer.diffModifiedBackground`        | Two-way diff: modified lines (blue), their line numbers and ribbons       | `#28323d` | `#e6eefb` | `#1b2a3d`     |
 | `jwDiffer.diffModifiedWordBackground`    | Two-way diff: changed words inside modified lines                         | `#3e546e` | `#c5d7f5` | `#2e5788`     |
 | `jwDiffer.mergeConflictBackground`       | Merge: conflict lines (red)                                               | `#241f1f` | `#fff0ec` | `#3d2421`     |
 | `jwDiffer.mergeConflictStrongBackground` | Merge: a conflict's gutters, result line numbers, ribbons and words       | `#312623` | `#fbd4ca` | `#6b3a33`     |
 | `jwDiffer.mergeAddedBackground`          | Merge: added lines (green)                                                | `#25322a` | `#e3f3e6` | `#1b3323`     |
 | `jwDiffer.mergeAddedStrongBackground`    | Merge: an added block's gutters, result line numbers and ribbons          | `#25322a` | `#c9e8cf` | `#2b5537`     |
-| `jwDiffer.mergeDeletedBackground`        | Merge: deleted lines (grey)                                               | `#363737` | `#ebebeb` | `#3a3a3a`     |
+| `jwDiffer.mergeDeletedBackground`        | Merge: deleted lines (gray)                                               | `#363737` | `#ebebeb` | `#3a3a3a`     |
 | `jwDiffer.mergeDeletedStrongBackground`  | Merge: a deleted block's gutters, result line numbers and ribbons         | `#363737` | `#d6d6d6` | `#555555`     |
 | `jwDiffer.mergeModifiedBackground`       | Merge: modified lines (blue)                                              | `#222930` | `#edf3fd` | `#1b2a3d`     |
 | `jwDiffer.mergeModifiedStrongBackground` | Merge: a modified block's gutters, result line numbers, ribbons and words | `#2f3d50` | `#c5d7f5` | `#2e5788`     |
 
 High contrast light themes use the light defaults.
-Values are hex colours (`#RRGGBB`).
-Use opaque colours: the gutters and line numbers stay in place while the code scrolls sideways beneath them, so a translucent value (`#RRGGBBAA`) lets that code show through and tints the line numbers twice.
+Values are hex colors (`#RRGGBB`).
+Use opaque colors: the gutters and line numbers stay in place while the code scrolls sideways beneath them, so a translucent value (`#RRGGBBAA`) lets that code show through and tints the line numbers twice.
 
 ```jsonc
 // settings.json
@@ -388,14 +388,14 @@ VS Code 1.146 still accepts the old names in `workbench.colorTheme`, but not in 
 
 Requires VS Code 1.90 or later; tested with VS Code 1.90 and 1.146.
 
-jw-differ runs the same Git as VS Code's Source Control and honours the `git.path` setting, so Git need not be on `PATH` (for example Git for Windows installed for Git Bash only).
+jw-differ runs the same Git as VS Code's Source Control and honors the `git.path` setting, so Git need not be on `PATH` (for example Git for Windows installed for Git Bash only).
 
 ### Upgrading from Differ or `local.jw-differ`
 
 The extension id is now `jwilenius.jw-differ` (publisher `jwilenius`); earlier builds used `local.differ` (Differ) and `local.jw-differ`.
 VS Code treats a different id as a different extension: uninstall the old one before installing this one.
-The publisher change does not affect command, view, setting or colour ids.
-From Differ, command, view, context key, setting and colour ids moved from `differ.*` to `jwDiffer.*`; update keybindings (including `when` clauses such as `differ.hasConflicts`), `settings.json` entries such as `differ.historyDiffViewer`, and `workbench.colorCustomizations` that use the old ids.
+The publisher change does not affect command, view, setting or color ids.
+From Differ, command, view, context key, setting and color ids moved from `differ.*` to `jwDiffer.*`; update keybindings (including `when` clauses such as `differ.hasConflicts`), `settings.json` entries such as `differ.historyDiffViewer`, and `workbench.colorCustomizations` that use the old ids.
 Moved or hidden jw-differ views start in their default places.
 
 ## Development

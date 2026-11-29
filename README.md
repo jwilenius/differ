@@ -1,11 +1,11 @@
 # jw-differ
 
+IntelliJ-style Git commit diff viewer and three-way merge conflict resolver for VS Code.
+
 > [!NOTE]
 > This was 100% vibe-coded, but the vibes were heavily curated; Claude on a leash.
 
 _jw-differ is short for "just-working-differ" or "jim-wilenius-differ" — take your pick._
-
-IntelliJ-style Git commit diff viewer and three-way merge conflict resolver for VS Code.
 
 Two workflows: review the combined changes of any set of commits, and resolve merge conflicts.
 
@@ -28,7 +28,8 @@ file gets a jw-differ icon.
 ## Git commit history and diff viewing
 
 Select any subset of commits — including non-adjacent ones — and see exactly what those commits change, with nothing
-from the commits in between. Double-click a file to open its diff in VS Code's native diff editor.
+from the commits in between. Double-click a file to open its diff in jw-differ's [side-by-side diff view](#the-diff-view),
+or in VS Code's diff editor when `jwDiffer.historyDiffViewer` is `native`.
 
 ![jw-differ Git History panel with Staged changes and Unstaged changes rows above HEAD and the Select branch button next to the branch filter, below an open two-way diff of src/inventory.ts](docs/images/history-view.png)
 
@@ -48,7 +49,8 @@ _The jw-differ history button in the Explorer's folder header (left) and Source 
 
 - Click the jw-differ button (two panes joined by a ribbon) in the Explorer's folder header or the Source Control
   header (Git repositories), run **jw-differ: Open Git History**, or open the **jw-differ** tab in the bottom panel.
-  **jw-differ: Refresh Git History** (also the ↻ button in the view title) reloads commits and refs.
+  **jw-differ: Refresh Git History** (also the ↻ button in the view title, and the ↻ button next to **Open…** in the
+  panel toolbar) reloads commits and refs.
   They also reload by themselves when HEAD has moved, as after a commit or checkout elsewhere, the next time the uncommitted-change rows refresh.
 - The header buttons open the bottom panel and leave the side bar alone: it keeps showing the Explorer or Source
   Control. jw-differ adds no Activity Bar icon. Like other buttons in a section header (the Explorer's folder, or
@@ -62,8 +64,8 @@ _The jw-differ history button in the Explorer's folder header (left) and Source 
 ### Selecting commits
 
 Layout follows IntelliJ's Git Log: commit table (subject, branch/tag labels, author, date, hash) on the left; changed files, replay order and commit details on the right.
-In a narrow panel the subject keeps room for about 20 characters and the hash is always shown in full: the author, then the date, are cut short with an ellipsis and then hidden; hovering a cell shows its full value.
-Each row's subject starts with a dot: filled for a commit, a hollow ring for a merge, a dashed ring for uncommitted changes; hovering it names the commit's parents.
+In a narrow panel the subject keeps room for about 20 characters and the 8-character short hash is never cut: the author, then the date, are cut short with an ellipsis and then hidden; hovering a cell shows its full value.
+Each row's subject starts with a dot: filled for a commit, a hollow ring for a merge, a dashed ring for uncommitted changes; hovering it names the commit's parents, or on an uncommitted-change row says the changes sit on top of HEAD.
 
 | Gesture                         | Effect                                              |
 | ------------------------------- | --------------------------------------------------- |
@@ -113,7 +115,7 @@ Each row's subject starts with a dot: filled for a commit, a hollow ring for a m
 
 _**Staged changes** and **Unstaged changes** selected together replay on HEAD, Staged first; the diff compares HEAD's `src/inventory.ts` with the file on disk, and the untracked `src/pricing.ts` is listed as added._
 
-- Up to two rows above HEAD show uncommitted changes, each with its file count: **Staged changes** (index ↔ HEAD) and **Unstaged changes** (files on disk ↔ index).
+- Up to two rows above HEAD show uncommitted changes, each with its file count: **Unstaged changes** (files on disk ↔ index) on top, then **Staged changes** (index ↔ HEAD).
 - A row shows only while it has changes, and only while the branch filter shows all branches or the checked-out branch.
 - Unstaged changes include untracked files unless `status.showUntrackedFiles` is `no`.
   Clean filters (Git LFS, line-ending conversion) apply as in `git status`.
@@ -166,9 +168,9 @@ _One commit's changes to `src/inventory.ts`: added lines green, modified lines b
 
 - No filler rows. Each side shows only its own lines; inserted lines are one green block on the new side and a thin
   line between the rows of the old side, joined by a curved band. Deleted lines are grey, modified lines blue with the
-  changed words in a darker shade.
-- Both panes scroll together, keeping corresponding blocks level; `↑`/`↓` (or F7 / Shift+F7) jump between
-  differences, and the difference jumped to is outlined in the focus colour on both sides, with its band, as the current one.
+  changed words in a darker shade (turn that off with `jwDiffer.wordLevelHighlighting`, see [Settings](#settings)).
+- Both panes scroll together, keeping corresponding blocks level; F7 / Shift+F7, or the ↓/↑ toolbar buttons, jump
+  between differences, and the difference jumped to is outlined in the focus colour on both sides, with its band, as the current one.
   The toolbar numbers it: `2 / 7 differences` (`– / 7` after a re-render, such as a colour theme change, or when the same
   comparison is reopened at its saved scroll position, until the next jump).
 - The overview ruler at the right edge marks every difference of the whole file in the editor's overview ruler colour for its kind (added, deleted or modified), the current one outlined, with a shaded box over the part on screen; click it to jump there or drag the box to scroll.
@@ -192,15 +194,17 @@ _One commit's changes to `src/inventory.ts`: added lines green, modified lines b
   servers is not applied, so some identifiers can differ slightly from the editor. Files over 500 000 characters, or
   that take more than about 2 seconds to colour, are shown partly or wholly uncoloured. Remote windows: see the note
   on colour themes and syntax highlighting at the top.
+- jw-differ's diff view reuses one tab: opening another file replaces the one shown.
 - **Open in VS Code diff** shows the same comparison in the built-in diff editor. Set `jwDiffer.historyDiffViewer` to
-  `native` to always use it. Opening another file reuses the same tab.
+  `native` to always use it for files opened from the Git History panel.
 
 ### Limits
 
-- Read-only: no checkout, staging, commits, ref changes or hooks; the working tree and index are never touched. Replay
-  runs in a private temporary repository that borrows the source's objects and is deleted afterwards.
+- Read-only: no checkout, staging, commits, ref changes or hooks; the contents of the working tree and index are never
+  changed. Replay runs in a private temporary repository that borrows the source's objects and is deleted afterwards.
   Uncommitted changes are read through private copies of the index, without Git's optional index refresh, so the index is never locked or rewritten.
-  Side effects touch only timestamps and filter caches, never what Git or VS Code Source Control shows:
+  Side effects are limited to file timestamps, clean-filter caches and whatever custom clean filters do, never what Git
+  or VS Code Source Control shows:
   - Git refreshes the modification time of existing object files and packs under `.git/objects` that it would otherwise write again, both when replaying selected commits and when hashing changed working files.
     Content and the list of files stay the same; `git gc` may only keep unreachable objects up to about two weeks longer.
   - With split index (`core.splitIndex`), each read of the index refreshes the modification time of the `.git/sharedindex.*` file, as plain `git status` does.
@@ -304,9 +308,9 @@ own palettes; all of them can be changed (see [Customizing colours](#customizing
 
 The overview ruler at the right edge marks every unprocessed change and conflict of the whole result in the editor's overview ruler colours (conflicts in its error colour), the current one outlined, with a shaded box over the part on screen; click it to jump there or drag the box to scroll.
 
-![The same merge view in the Default Light Modern theme](docs/images/merge-view-light.png)
+![The same merge view in the Light Modern theme](docs/images/merge-view-light.png)
 
-_The same merge under Default Light Modern._
+_The same merge under Light Modern (named Default Light Modern in older VS Code releases)._
 
 ### Resolving
 
@@ -326,20 +330,22 @@ change ignored, result line 26 edited; 5 changes, 3 conflicts left._
 
 ### Editing the result
 
-| Key                                                              | Effect                                            |
-| ---------------------------------------------------------------- | ------------------------------------------------- |
-| Any text                                                         | Edits that result line (debounced 400 ms)         |
-| `Enter`                                                          | Splits the line, replacing any selected text      |
-| `Backspace` at col 0                                             | Joins onto the line above                         |
-| `↑` / `↓`                                                        | Moves between result lines, keeping the column    |
-| `Shift+↑` / `Shift+↓`                                            | Extends the selection to the line above / below   |
-| Text, `Backspace`, `Delete`, `Enter` over a multi-line selection | Replaces it, as one undo step                     |
-| IME composition over a multi-line selection                      | Removes it as one undo step, then composes there  |
-| `Ctrl+X` (`Cmd+X`), `Shift+Delete` over a multi-line selection   | Cuts it, as one undo step                         |
-| `F7` / `Shift+F7`                                                | Next / previous unresolved block (also ↓/↑ icons) |
-| `Ctrl+F` (`Cmd+F`)                                               | Finds text in all panes (VS Code's find widget)   |
-| `Ctrl+Z` (`Cmd+Z`)                                               | Undoes the last edit or resolving action          |
-| `Ctrl+Shift+Z` (`Cmd+Shift+Z`), `Ctrl+Y`                         | Redoes it                                         |
+| Key                                                                                                | Effect                                                                     |
+| -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Any text                                                                                           | Edits that result line (debounced 400 ms)                                  |
+| `Enter`                                                                                            | Splits the line, replacing any selected text                               |
+| `Backspace` at col 0                                                                               | Joins onto the line above                                                  |
+| `↑` / `↓`                                                                                          | Moves between result lines, keeping the column                             |
+| `Shift+↑` / `Shift+↓`                                                                              | Extends the selection to the line above / below                            |
+| Text, `Backspace`, `Delete`, `Enter` over a multi-line selection                                   | Replaces it, as one undo step                                              |
+| IME composition over a multi-line selection                                                        | Removes it as one undo step, then composes there                           |
+| `Ctrl+X` (`Cmd+X`), `Shift+Delete` over a multi-line selection                                     | Cuts it, as one undo step                                                  |
+| Paste (`Ctrl+V`, `Cmd+V`, `Shift+Insert`) of text with line breaks, or over a multi-line selection | Pastes the text as result lines, replacing any selection, as one undo step |
+| Dropping text with line breaks onto a result line                                                  | Inserts it as result lines at the drop point, as one undo step             |
+| `F7` / `Shift+F7`                                                                                  | Next / previous unresolved block (also ↓/↑ icons)                          |
+| `Ctrl+F` (`Cmd+F`)                                                                                 | Finds text in all panes (VS Code's find widget)                            |
+| `Ctrl+Z` (`Cmd+Z`)                                                                                 | Undoes the last edit or resolving action                                   |
+| `Ctrl+Shift+Z` (`Cmd+Shift+Z`), `Ctrl+Y`                                                           | Redoes it                                                                  |
 
 Undo and redo redraw the page with the caret where the step changed the result; a step that left the result as
 it was, such as undoing an ignore, leaves no caret.
@@ -351,6 +357,16 @@ With the custom title bar, VS Code moves focus to the menu bar before running th
 view; no stable extension API can route it (verified in VS Code 1.90 and 1.146).
 
 Scrolling is synchronised across the three panes, aligned on the blocks.
+
+## Settings
+
+| Setting                          | Default    | Effect                                                                                                                                                     |
+| -------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `jwDiffer.historyDiffViewer`     | `intellij` | Viewer for text files opened from the Git History panel: `intellij` is jw-differ's [diff view](#the-diff-view), `native` is VS Code's built-in diff editor |
+| `jwDiffer.historyMaxCommits`     | `20000`    | Most commits the Git History panel loads, minimum 100; see [Selecting commits](#selecting-commits)                                                         |
+| `jwDiffer.wordLevelHighlighting` | `true`     | Highlights the changed words inside modified lines, in the two-way diff and the merge view; applies to views drawn after the change                        |
+
+Change colours are theme colours, not settings: see [Customizing colours](#customizing-colours).
 
 ## Customizing colours
 

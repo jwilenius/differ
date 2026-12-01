@@ -10,6 +10,7 @@ import {
   OPEN_HISTORY_COMMAND,
   WORKING_REFRESH_DELAY_MS,
 } from "../host/vscode/historyViewProvider";
+import type { RepositoryChoice, RepositoryScanFolder } from "../host/vscode/historyRepositoryDiscovery";
 import type { ClosableHistoryRepository } from "../host/vscode/historyViewProvider";
 import type {
   ComparisonRequest,
@@ -334,6 +335,15 @@ describe("HistoryViewProvider", () => {
   let log: string[];
   let provider: HistoryViewProvider;
   let view: FakeWebviewView;
+  /** Directories in no repository; every other one is its own root. */
+  let directoriesOutsideRepositories: readonly string[];
+  /** What scanning the workspace folders finds below them. */
+  let nestedRepositories: readonly RepositoryChoice[];
+  let nestedScans: (readonly RepositoryScanFolder[])[];
+  /** Settles when the scan below the workspace folders may finish. */
+  let nestedScanGate: Promise<void>;
+  /** What every repository root lookup throws, as when Git is missing; null when lookups succeed. */
+  let rootLookupError: Error | null;
 
   function createProvider(roots: readonly string[] = [ROOT_A]): HistoryViewProvider {
     vscodeMock.workspaceFolders = roots.map(folder);
@@ -348,8 +358,20 @@ describe("HistoryViewProvider", () => {
         repositories.set(root, repository);
         return repository;
       },
-      findRepositoryRoot: (directory) => Promise.resolve(directory),
+      findRepositoryRoot: (directory) => {
+        if (rootLookupError !== null) {
+          return Promise.reject(rootLookupError);
+        }
+        return Promise.resolve(directoriesOutsideRepositories.includes(directory) ? null : directory);
+      },
+      findNestedRepositories: scanNestedRepositories,
     });
+  }
+
+  async function scanNestedRepositories(folders: readonly RepositoryScanFolder[]): Promise<readonly RepositoryChoice[]> {
+    nestedScans.push(folders);
+    await nestedScanGate;
+    return nestedRepositories;
   }
 
   async function open(roots?: readonly string[]): Promise<void> {
@@ -381,6 +403,11 @@ describe("HistoryViewProvider", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     resetVscodeMock();
     repositories = new Map();
+    directoriesOutsideRepositories = [];
+    nestedRepositories = [];
+    nestedScans = [];
+    nestedScanGate = Promise.resolve();
+    rootLookupError = null;
     initialLoadFailure = null;
     initialHistory = HISTORY;
     initialBranchCommits = { kind: "noDefaultBranch", branch: "main" };
@@ -519,7 +546,7 @@ describe("HistoryViewProvider", () => {
   it("rejects intents sent from a page of another repository", async () => {
     await open([ROOT_A, ROOT_B]);
     const alphaRevision = publicState(view).revision;
-    const betaId = /<option value="([^"]+)">beta<\/option>/.exec(shownHtml(view))![1];
+    const betaId = /<option value="([^"]+)"[^>]*>beta<\/option>/.exec(shownHtml(view))![1];
     await send({ type: "repository", repositoryId: betaId });
 
     view.webview.fireDidReceiveMessage({ type: "select", revision: alphaRevision, oids: [C3], focusedOid: C3 });
@@ -551,7 +578,7 @@ describe("HistoryViewProvider", () => {
   it("ignores a stale presentation from another repository's page", async () => {
     await open([ROOT_A, ROOT_B]);
     const alphaRevision = publicState(view).revision;
-    const betaId = /<option value="([^"]+)">beta<\/option>/.exec(shownHtml(view))![1];
+    const betaId = /<option value="([^"]+)"[^>]*>beta<\/option>/.exec(shownHtml(view))![1];
     await send({ type: "repository", repositoryId: betaId });
 
     view.webview.fireDidReceiveMessage({ type: "presentation", revision: alphaRevision, search: "", branch: "checked-out", focusedOid: C3, rowLimit: 200 });
@@ -614,6 +641,125 @@ describe("HistoryViewProvider", () => {
     expect(repositories.get(ROOT_B)?.loadCount).toBe(1);
   });
 
+  it("loads and refreshes the folder's repository without waiting for the scan below the folders", async () => {
+    let releaseScan: () => void = () => undefined;
+    nestedScanGate = new Promise((resolve) => {
+      releaseScan = resolve;
+    });
+
+    await open();
+    expect(repositories.get(ROOT_A)?.loadCount).toBe(1);
+    await send({ type: "refresh" });
+    expect(repositories.get(ROOT_A)?.loadCount).toBe(2);
+
+    releaseScan();
+    await settle();
+    expect(nestedScans).toHaveLength(2);
+  });
+
+  describe("repositories found below a workspace folder that is in no repository", () => {
+    const PARENT = "/work/projects";
+    const NESTED: readonly RepositoryChoice[] = [
+      { root: `${PARENT}/zeta`, label: "zeta" },
+      { root: `${PARENT}/group/beta`, label: "group/beta" },
+      { root: `${PARENT}/Alpha`, label: "Alpha" },
+    ];
+
+    function optionId(label: string): string {
+      return new RegExp(`<option value="([^"]+)"[^>]*>${label}</option>`).exec(repositorySelect())![1]!;
+    }
+
+    function repositorySelect(): string {
+      return /<select id="history-repository"[^>]*>.*?<\/select>/.exec(shownHtml(view))![0];
+    }
+
+    beforeEach(() => {
+      directoriesOutsideRepositories = [PARENT];
+      nestedRepositories = NESTED;
+    });
+
+    it("offers them sorted behind a selected Choose… and opens none", async () => {
+      await open([PARENT]);
+
+      expect(repositorySelect()).toMatch(/^<select[^>]*><option value="" selected>Choose…<\/option><option value="[^"]+" title="\/work\/projects\/Alpha">Alpha<\/option><option [^>]*title="\/work\/projects\/group\/beta">group\/beta<\/option><option [^>]*>zeta<\/option><\/select>$/);
+      expect(publicState(view).repositoryId).toBeNull();
+      expect(shownHtml(view)).toContain("Choose a repository to show its history");
+      expect(shownHtml(view)).not.toContain("No commits match the filters");
+      expect(repositories.size).toBe(0);
+      expect(nestedScans).toEqual([[{ path: PARENT, name: PARENT }]]);
+    });
+
+    it("opens and loads the repository picked, which then replaces Choose…", async () => {
+      await open([PARENT]);
+      const betaId = optionId("group/beta");
+
+      await send({ type: "repository", repositoryId: betaId });
+
+      expect(publicState(view).repositoryId).toBe(betaId);
+      expect([...repositories.keys()]).toEqual([`${PARENT}/group/beta`]);
+      expect(repositories.get(`${PARENT}/group/beta`)?.loadCount).toBe(1);
+      expect(shownHtml(view)).not.toContain("Choose…");
+      expect(shownHtml(view)).toContain("Third change");
+    });
+
+    it("names the picked repository in the status bar as the picker does", async () => {
+      await open([PARENT]);
+
+      await send({ type: "repository", repositoryId: optionId("group/beta") });
+
+      expect(vscodeMock.statusBarItems[0].text).toMatch(/^\$\(git-commit\) group\/beta: /);
+    });
+
+    it("keeps a picked repository's ID across rescans and lists a root found both ways once", async () => {
+      await open([PARENT]);
+      const betaId = optionId("group/beta");
+      await send({ type: "repository", repositoryId: betaId });
+
+      changeWorkspaceFolders([folder(PARENT), folder(`${PARENT}/group/beta`)]);
+      await settle();
+
+      expect(nestedScans).toHaveLength(2);
+      expect(optionId("group/beta")).toBe(betaId);
+      expect(repositorySelect().match(/<option /g)).toHaveLength(NESTED.length);
+      expect(publicState(view).repositoryId).toBe(betaId);
+    });
+
+    it("asks for a pick instead of showing a failed repository lookup", async () => {
+      rootLookupError = new Error("spawn git ENOENT");
+
+      await open([PARENT]);
+
+      expect(shownHtml(view)).toContain("Choose a repository to show its history");
+      expect(shownHtml(view)).not.toContain("spawn git ENOENT");
+      expect(log.join("\n")).toContain("spawn git ENOENT");
+    });
+
+    it("shows the actual choices again after a pick of a repository a rescan dropped", async () => {
+      await open([PARENT]);
+      const betaId = optionId("group/beta");
+      nestedRepositories = NESTED.filter((choice) => choice.label !== "group/beta");
+      await send({ type: "refresh" });
+      const published = updates(view).length;
+
+      await send({ type: "repository", repositoryId: betaId });
+
+      expect(updates(view).length).toBeGreaterThan(published);
+      expect(publicState(view).repositoryId).toBeNull();
+      expect(repositorySelect()).not.toContain("group/beta");
+      expect(repositories.size).toBe(0);
+    });
+
+    it("still opens the workspace folder's own repository", async () => {
+      directoriesOutsideRepositories = [];
+
+      await open([PARENT]);
+
+      expect(repositories.get(PARENT)?.loadCount).toBe(1);
+      expect(shownHtml(view)).not.toContain("Choose…");
+      expect(shownHtml(view)).toContain(">projects</option>");
+    });
+  });
+
   it("runs discovery again when folders change while it is in flight", async () => {
     vscodeMock.workspaceFolders = [folder(ROOT_A)];
     const lookups: string[] = [];
@@ -636,6 +782,7 @@ describe("HistoryViewProvider", () => {
         }
         return directory;
       },
+      findNestedRepositories: scanNestedRepositories,
     });
     view = createFakeWebviewView();
     provider.resolveWebviewView(view);
@@ -1012,7 +1159,7 @@ describe("HistoryViewProvider", () => {
       initialHistory = onBranch("feature", F1);
       await open([ROOT_A, ROOT_B]);
       const alphaId = publicState(view).repositoryId!;
-      const betaId = /<option value="([^"]+)">beta<\/option>/.exec(shownHtml(view))![1]!;
+      const betaId = /<option value="([^"]+)"[^>]*>beta<\/option>/.exec(shownHtml(view))![1]!;
       await send({ type: "presentation", search: "", branch: null, focusedOid: null, rowLimit: 200 });
 
       await send({ type: "repository", repositoryId: betaId });
@@ -1073,7 +1220,7 @@ describe("HistoryViewProvider", () => {
     await open([ROOT_A, ROOT_B]);
     await send({ type: "select", oids: [C2], focusedOid: C2 });
     const alphaId = publicState(view).repositoryId;
-    const betaId = /<option value="([^"]+)">beta<\/option>/.exec(shownHtml(view))![1];
+    const betaId = /<option value="([^"]+)"[^>]*>beta<\/option>/.exec(shownHtml(view))![1];
 
     await send({ type: "repository", repositoryId: betaId });
     expect(publicState(view)).toMatchObject({ repositoryId: betaId, selectedOids: [] });
@@ -1461,7 +1608,7 @@ describe("HistoryViewProvider", () => {
         await open([ROOT_A, ROOT_B]);
         const alpha = repositories.get(ROOT_A)!;
         const alphaId = publicState(view).repositoryId!;
-        const betaId = /<option value="([^"]+)">beta<\/option>/.exec(shownHtml(view))![1]!;
+        const betaId = /<option value="([^"]+)"[^>]*>beta<\/option>/.exec(shownHtml(view))![1]!;
         await send({ type: "repository", repositoryId: betaId });
         const readsBefore = alpha.workingReadCount;
 
@@ -1475,7 +1622,7 @@ describe("HistoryViewProvider", () => {
         await open([ROOT_A, ROOT_B]);
         const alphaWatcher = indexWatcher();
         repositories.get(ROOT_B)!.indexFile = new Error("no index");
-        const betaId = /<option value="([^"]+)">beta<\/option>/.exec(shownHtml(view))![1]!;
+        const betaId = /<option value="([^"]+)"[^>]*>beta<\/option>/.exec(shownHtml(view))![1]!;
 
         await send({ type: "repository", repositoryId: betaId });
 
@@ -1487,7 +1634,7 @@ describe("HistoryViewProvider", () => {
         await open([ROOT_A, ROOT_B]);
         repositories.get(ROOT_B)!.indexFile = `${ROOT_B}/.git/index`;
         const alphaId = publicState(view).repositoryId!;
-        const betaId = /<option value="([^"]+)">beta<\/option>/.exec(shownHtml(view))![1]!;
+        const betaId = /<option value="([^"]+)"[^>]*>beta<\/option>/.exec(shownHtml(view))![1]!;
         vscodeMock.openDialogResponse = [vscode.Uri.file(ROOT_A)];
 
         await send({ type: "repository", repositoryId: betaId });
@@ -1624,7 +1771,7 @@ describe("HistoryViewProvider", () => {
       alpha.setHistory({ ...ON_FEATURE });
       await send({ type: "refresh" });
       const alphaId = publicState(view).repositoryId;
-      const betaId = /<option value="([^"]+)">beta<\/option>/.exec(shownHtml(view))![1];
+      const betaId = /<option value="([^"]+)"[^>]*>beta<\/option>/.exec(shownHtml(view))![1];
 
       await send({ type: "repository", repositoryId: betaId });
       expect(alpha.branchReadSignals.at(-1)?.aborted).toBe(true);
@@ -1712,7 +1859,7 @@ describe("HistoryViewProvider", () => {
 
     it("reloads loaded repositories with the new cap when the setting changes", async () => {
       await open([ROOT_A, ROOT_B]);
-      const betaId = /<option value="([^"]+)">beta<\/option>/.exec(shownHtml(view))![1];
+      const betaId = /<option value="([^"]+)"[^>]*>beta<\/option>/.exec(shownHtml(view))![1];
 
       changeConfiguration("jwDiffer.historyMaxCommits", 500);
       await settle();

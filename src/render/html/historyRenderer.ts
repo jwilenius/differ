@@ -33,6 +33,8 @@ export interface HistoryRepositoryOption {
   /** Opaque host-issued ID; never a path. */
   readonly id: string;
   readonly name: string;
+  /** Full work-tree path, shown only as the option's tooltip. */
+  readonly path: string;
 }
 
 /** View-only choices that never change the selection or comparison. */
@@ -476,15 +478,25 @@ function renderSelectBranch(button: SelectBranchButton): string {
   return `<button id="history-select-branch" class="icon-button" title="${title}" aria-label="Select branch commits"${disabled}>${SELECT_BRANCH_ICON}</button>`;
 }
 
+/** Offers a selected Choose… placeholder while no repository is shown, so none loads until the user picks one. */
 function renderRepositorySelect(context: HistoryPageContext): string {
+  if (context.repositories.length === 0) {
+    return `<select id="history-repository" aria-label="Repository" title="No Git repository is open; use Open… to choose a folder" disabled><option value="">No repository</option></select>`;
+  }
   const options = context.repositories
-    .map((repository) => option(repository.id, repository.name, repository.id === context.activeRepositoryId))
+    .map((repository) => repositoryOption(repository, repository.id === context.activeRepositoryId))
     .join("");
   const active = context.repositories.find((repository) => repository.id === context.activeRepositoryId);
-  const title = active === undefined ? "Repository whose history is shown" : `Repository whose history is shown: ${active.name}`;
-  return context.repositories.length === 0
-    ? `<select id="history-repository" aria-label="Repository" title="No Git repository is open; use Open… to choose a folder" disabled><option value="">No repository</option></select>`
-    : `<select id="history-repository" aria-label="Repository" title="${escapeHtml(title)}">${options}</select>`;
+  if (active === undefined) {
+    return `<select id="history-repository" aria-label="Repository" title="Choose the repository whose history to show">${option("", "Choose…", true)}${options}</select>`;
+  }
+  const title = `Repository whose history is shown: ${active.name}`;
+  return `<select id="history-repository" aria-label="Repository" title="${escapeHtml(title)}">${options}</select>`;
+}
+
+function repositoryOption(repository: HistoryRepositoryOption, isSelected: boolean): string {
+  const selected = isSelected ? " selected" : "";
+  return `<option value="${escapeHtml(repository.id)}" title="${escapeHtml(repository.path)}"${selected}>${escapeHtml(repository.name)}</option>`;
 }
 
 function renderBranchFilter(view: HistoryView): string {
@@ -615,7 +627,8 @@ function describeStatus(view: HistoryView): StatusLine {
     return { text: `Could not ${FAILED_OPERATION_LABELS[error.operation]}: ${escapeHtml(error.message)}`, tone: "error" };
   }
   if (history === null) {
-    return { text: "History is not loaded", tone: "info" };
+    const isChoiceAwaited = view.context.activeRepositoryId === null && view.context.repositories.length > 0;
+    return { text: isChoiceAwaited ? "Choose a repository to show its history" : "History is not loaded", tone: "info" };
   }
   const hasWorkingChanges = presentWorkingChangeIds(view.state.workingChanges).length > 0;
   if (history.commits.length === 0 && !hasWorkingChanges) {
@@ -685,8 +698,10 @@ function renderCommitFooter(view: HistoryView, rowCount: number): string {
   const truncatedNote = history?.isTruncated
     ? `<p id="history-truncated" class="truncated-note" title="The jwDiffer.historyMaxCommits setting caps how many commits are loaded">${describeLoadedCount(history)}. Older history is not loaded; raise the <code>jwDiffer.historyMaxCommits</code> setting to load more.</p>`
     : "";
+  // Without a loaded history the status line explains the empty table.
+  const isEveryCommitFiltered = rowCount === 0 && history !== null;
   return `<div id="history-commit-footer">
-${rowCount === 0 ? `<p class="empty" title="The search or branch filter hides every loaded commit">No commits match the filters</p>` : ""}
+${isEveryCommitFiltered ? `<p class="empty" title="The search or branch filter hides every loaded commit">No commits match the filters</p>` : ""}
 ${loadMore}
 ${truncatedNote}
 </div>`;

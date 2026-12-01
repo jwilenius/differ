@@ -655,7 +655,7 @@ function pageFor(publication: Publication): { readonly state: HistoryState; read
     fuzzyMatchScriptUri: "res://fuzzyMatch.js",
     branchFilterScriptUri: "res://branchFilter.js",
     nonce: NONCE,
-    repositories: [{ id: REPOSITORY_ID, name: "differ" }, { id: OTHER_REPOSITORY_ID, name: "other" }],
+    repositories: [{ id: REPOSITORY_ID, name: "differ", path: "/work/differ" }, { id: OTHER_REPOSITORY_ID, name: "other", path: "/work/other" }],
     activeRepositoryId: repositoryId,
     presentation: {
       search: publication.search ?? "",

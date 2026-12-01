@@ -24,6 +24,7 @@ export type HistoryMessage =
   | { readonly type: "selectBranch"; readonly revision: number }
   | { readonly type: "repository"; readonly revision: number; readonly repositoryId: string }
   | { readonly type: "chooseRepository"; readonly revision: number }
+  | { readonly type: "cycleHighlight"; readonly revision: number }
   | {
     readonly type: "presentation";
     readonly revision: number;
@@ -62,6 +63,7 @@ const SCHEMAS: Readonly<Record<HistoryMessageType, MessageSchema>> = {
   selectBranch: { fields: [], parse: (_fields, revision) => ({ type: "selectBranch", revision }) },
   repository: { fields: ["repositoryId"], parse: parseRepository },
   chooseRepository: { fields: [], parse: (_fields, revision) => ({ type: "chooseRepository", revision }) },
+  cycleHighlight: { fields: [], parse: (_fields, revision) => ({ type: "cycleHighlight", revision }) },
   presentation: { fields: ["search", "branch", "focusedOid", "rowLimit"], parse: parsePresentation },
 };
 

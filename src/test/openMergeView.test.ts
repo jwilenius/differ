@@ -2,7 +2,7 @@ import * as os from "node:os";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as vscode from "vscode";
 import { activate, deactivate } from "../host/vscode/extension";
-import { resetVscodeMock, vscodeMock } from "./vscodeMock";
+import { FakeMemento, resetVscodeMock, vscodeMock } from "./vscodeMock";
 
 /** A pending read of git's merge stages that the test settles. */
 interface StageRead {
@@ -50,7 +50,7 @@ beforeEach(() => {
   resetVscodeMock();
   stageReads.length = 0;
   const folder = os.tmpdir();
-  activate({ subscriptions, extensionUri: vscode.Uri.file(folder), extensionPath: folder } as unknown as vscode.ExtensionContext);
+  activate({ subscriptions, extensionUri: vscode.Uri.file(folder), extensionPath: folder, globalState: new FakeMemento() } as unknown as vscode.ExtensionContext);
 });
 
 afterEach(async () => {

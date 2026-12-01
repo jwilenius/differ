@@ -263,6 +263,11 @@ input::placeholder {
   border-color: var(--vscode-inputOption-activeBorder, transparent);
 }
 
+/* Half pressed: only the border of the pressed look. */
+.option-toggle[aria-pressed="mixed"] {
+  border-color: var(--vscode-inputOption-activeBorder, transparent);
+}
+
 /* An icon button with a view toolbar action's colours, sized like the icon buttons beside it. */
 .icon-button.toolbar-action {
   color: var(--vscode-icon-foreground, var(--vscode-foreground));

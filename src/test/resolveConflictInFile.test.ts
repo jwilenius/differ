@@ -18,6 +18,7 @@ import {
   type ExecutedCommand,
   type FakeExtension,
   type FakeFileSystemWatcher,
+  FakeMemento,
   RelativePattern,
   resetVscodeMock,
   vscodeMock,
@@ -69,7 +70,7 @@ function disposeSubscriptions(): void {
 /** Activates with an extension folder that has no regex engine; nothing is highlighted. */
 function activateExtension(): void {
   const folder = os.tmpdir();
-  activate({ subscriptions, extensionUri: vscode.Uri.file(folder), extensionPath: folder } as unknown as vscode.ExtensionContext);
+  activate({ subscriptions, extensionUri: vscode.Uri.file(folder), extensionPath: folder, globalState: new FakeMemento() } as unknown as vscode.ExtensionContext);
 }
 
 /** Each setting of `jwDiffer.conflictedFiles`, one per refresh that finished current. */

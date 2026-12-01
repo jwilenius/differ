@@ -11,6 +11,7 @@ import {
   WORKING_REFRESH_DELAY_MS,
 } from "../host/vscode/historyViewProvider";
 import type { RepositoryChoice, RepositoryScanFolder, RepositoryScanOptions } from "../host/vscode/historyRepositoryDiscovery";
+import type { HighlightedSelection, SelectedChangeHighlights } from "../host/vscode/selectedChangeHighlighter";
 import type { ClosableHistoryRepository } from "../host/vscode/historyViewProvider";
 import type {
   ComparisonRequest,
@@ -23,6 +24,8 @@ import type {
 import { STAGED_CHANGES_ID, UNSTAGED_CHANGES_ID } from "../model/historyWorkingChanges";
 import type { WorkingChangeSummary } from "../model/historyWorkingChanges";
 import type { BranchCommits } from "../model/historyBranchCommits";
+import { nextHighlightMode } from "../model/selectedChangeMarks";
+import type { HighlightMode } from "../model/selectedChangeMarks";
 import { HISTORY_PAGE_SIZE } from "../render/html/historyRenderer";
 import type { HistoryOpenedFileUpdate, HistoryPublicState, HistoryUpdate } from "../render/html/historyRenderer";
 import {
@@ -345,12 +348,14 @@ describe("HistoryViewProvider", () => {
   let nestedScanGate: Promise<void>;
   /** What every repository root lookup throws, as when Git is missing; null when lookups succeed. */
   let rootLookupError: Error | null;
+  let highlights: SelectedChangeHighlights & { mode: HighlightMode; readonly shown: [HistoryCheckout | null, HighlightedSelection][] };
 
   function createProvider(roots: readonly string[] = [ROOT_A]): HistoryViewProvider {
     vscodeMock.workspaceFolders = roots.map(folder);
     return new HistoryViewProvider({
       mediaRoot: vscode.Uri.file("/extension/media"),
       fileOpener,
+      selectionHighlights: highlights,
       log: { appendLine: (line) => void log.push(line) },
       createRepository: (root) => {
         const repository = new FakeRepository(initialHistory);
@@ -424,6 +429,20 @@ describe("HistoryViewProvider", () => {
       },
       openedFile: null,
       onDidChangeOpenedFile: openedFileChanges.event,
+    };
+    const highlightChanges = new vscode.EventEmitter<void>();
+    highlights = {
+      mode: "off",
+      shown: [],
+      onDidChangeMode: highlightChanges.event,
+      cycleMode() {
+        this.mode = nextHighlightMode(this.mode);
+        highlightChanges.fire();
+        return Promise.resolve();
+      },
+      showSelection(checkout, selection) {
+        this.shown.push([checkout, selection]);
+      },
     };
   });
 
@@ -770,6 +789,7 @@ describe("HistoryViewProvider", () => {
     provider = new HistoryViewProvider({
       mediaRoot: vscode.Uri.file("/extension/media"),
       fileOpener,
+      selectionHighlights: highlights,
       log: { appendLine: (line) => void log.push(line) },
       createRepository: (root) => {
         const repository = new FakeRepository();
@@ -1661,6 +1681,55 @@ describe("HistoryViewProvider", () => {
     });
   });
 
+  describe("highlights of selected changes", () => {
+    /** The highlight mode button's opening tag as shown. */
+    function toggleButton(): string {
+      return /<button id="history-highlight-changes"[^>]*>/.exec(shownHtml(view))![0];
+    }
+
+    function lastShown(): [HistoryCheckout | null, HighlightedSelection] {
+      return highlights.shown.at(-1)!;
+    }
+
+    it("cycles the highlight mode from the toolbar, showing the button half pressed for the gutter and pressed for the text", async () => {
+      await open();
+      expect(toggleButton()).toContain('aria-pressed="false"');
+
+      await send({ type: "cycleHighlight" });
+      const gutter = toggleButton();
+      await send({ type: "cycleHighlight" });
+      const gutterAndText = toggleButton();
+
+      expect(highlights.mode).toBe("gutterAndText");
+      expect(gutter).toContain('aria-pressed="mixed"');
+      expect(gutterAndText).toContain('aria-pressed="true"');
+    });
+
+    it("hands the highlights the shown repository's selection and its comparison", async () => {
+      await open();
+
+      await selectAndCompare([C3]);
+
+      const [checkout, selection] = lastShown();
+      expect(checkout?.root).toBe(ROOT_A);
+      expect(checkout?.repository).toBe(repositories.get(ROOT_A));
+      expect(selection.selectedOids).toEqual([C3]);
+      expect(selection.comparison).toMatchObject({ kind: "ready", snapshotId: SNAPSHOT_ID });
+    });
+
+    it("hands the highlights the other repository's selection after a switch", async () => {
+      await open([ROOT_A, ROOT_B]);
+      await selectAndCompare([C3]);
+      const betaId = /<option value="([^"]+)"[^>]*>beta<\/option>/.exec(shownHtml(view))![1];
+
+      await send({ type: "repository", repositoryId: betaId });
+
+      const [checkout, selection] = lastShown();
+      expect(checkout?.root).toBe(ROOT_B);
+      expect(selection.selectedOids).toEqual([]);
+    });
+  });
+
   describe("Select branch", () => {
     const BOTH: WorkingChangeSummary = { staged: 1, unstaged: 2, untracked: 0, conflicted: 0, isTruncated: false, contentKey: "k1" };
     const ON_FEATURE: HistoryData = { ...HISTORY, head: { oid: F1, branch: "feature" } };
@@ -1973,6 +2042,7 @@ describe("HistoryViewProvider", () => {
     provider = new HistoryViewProvider({
       mediaRoot: vscode.Uri.file("/extension/media"),
       fileOpener,
+      selectionHighlights: highlights,
       log: { appendLine: (line) => void log.push(line) },
       findRepositoryRoot: () => Promise.reject(new Error("Git executable was not found.")),
     });

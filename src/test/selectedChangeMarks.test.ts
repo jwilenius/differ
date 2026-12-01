@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { findSelectedChanges, markSelectedChanges } from "../model/selectedChangeMarks";
-import type { SelectedChangeMarks } from "../model/selectedChangeMarks";
+import { findSelectedChanges, gutterMarkers, markSelectedChanges, nextHighlightMode } from "../model/selectedChangeMarks";
+import type { GutterMarker, SelectedChangeMarks } from "../model/selectedChangeMarks";
 
 /** Joins lines with a final newline, as files usually end. */
 function text(...lines: readonly string[]): string {
@@ -229,5 +229,70 @@ describe("markSelectedChanges", () => {
 
     // Assert
     expect(marks).toEqual({ ...NO_MARKS, current: [{ start: 1, end: 2 }] });
+  });
+});
+
+describe("gutterMarkers", () => {
+  /** A marker of `line` with only the given parts. */
+  function marker(line: number, parts: Partial<Omit<GutterMarker, "line">>): GutterMarker {
+    return { line, bar: null, above: null, below: null, ...parts };
+  }
+
+  it("gives no line a marker when nothing is marked", () => {
+    // Act
+    const markers = gutterMarkers(NO_MARKS);
+
+    // Assert
+    expect(markers).toEqual([]);
+  });
+
+  it("puts a bar of its kind beside every marked line, in line order", () => {
+    // Arrange
+    const marks: SelectedChangeMarks = { ...NO_MARKS, current: [{ start: 4, end: 5 }], edited: [{ start: 1, end: 3 }] };
+
+    // Act
+    const markers = gutterMarkers(marks);
+
+    // Assert
+    expect(markers).toEqual([marker(1, { bar: "edited" }), marker(2, { bar: "edited" }), marker(4, { bar: "current" })]);
+  });
+
+  it("puts a removal on the edge of the line beside it, together with that line's bar", () => {
+    // Arrange
+    const marks: SelectedChangeMarks = {
+      ...NO_MARKS,
+      current: [{ start: 2, end: 3 }],
+      gaps: [{ kind: "edited", line: 2, edge: "above" }, { kind: "current", line: 5, edge: "below" }],
+    };
+
+    // Act
+    const markers = gutterMarkers(marks);
+
+    // Assert
+    expect(markers).toEqual([marker(2, { bar: "current", above: "edited" }), marker(5, { below: "current" })]);
+  });
+
+  it("shows an edited removal rather than a current one on the same edge", () => {
+    // Arrange
+    const marks: SelectedChangeMarks = {
+      ...NO_MARKS,
+      gaps: [{ kind: "edited", line: 3, edge: "above" }, { kind: "current", line: 3, edge: "above" }],
+    };
+
+    // Act
+    const markers = gutterMarkers(marks);
+
+    // Assert
+    expect(markers).toEqual([marker(3, { above: "edited" })]);
+  });
+});
+
+describe("nextHighlightMode", () => {
+  it("cycles from off to the gutter, to the gutter and text, and back to off", () => {
+    // Act
+    const cycle = [nextHighlightMode("off"), nextHighlightMode("gutter"), nextHighlightMode("gutterAndText")];
+
+    // Assert
+    expect(cycle).toEqual(["gutter", "gutterAndText", "off"]);
   });
 });

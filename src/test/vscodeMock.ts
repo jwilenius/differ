@@ -164,10 +164,16 @@ export class Position {
 }
 
 export class Range {
-  constructor(
-    readonly start: Position,
-    readonly end: Position,
-  ) {}
+  readonly start: Position;
+  readonly end: Position;
+
+  constructor(start: Position, end: Position);
+  constructor(startLine: number, startCharacter: number, endLine: number, endCharacter: number);
+  constructor(start: Position | number, end: Position | number, endLine?: number, endCharacter?: number) {
+    const isNumeric = typeof start === "number" && typeof end === "number";
+    this.start = isNumeric ? new Position(start, end) : (start as Position);
+    this.end = isNumeric ? new Position(endLine ?? 0, endCharacter ?? 0) : (end as Position);
+  }
 }
 
 export interface FakeReplacement {
@@ -182,6 +188,60 @@ export class WorkspaceEdit {
 
   replace(uri: Uri, range: Range, text: string): void {
     this.replacements.push({ uri, range, text });
+  }
+}
+
+export class ThemeColor {
+  constructor(readonly id: string) {}
+}
+
+export enum OverviewRulerLane {
+  Left = 1,
+  Center = 2,
+  Right = 4,
+  Full = 7,
+}
+
+/** Records the options it was created with and whether it was disposed. */
+export class FakeDecorationType {
+  isDisposed = false;
+
+  constructor(readonly options: vscode.DecorationRenderOptions) {}
+
+  dispose(): void {
+    this.isDisposed = true;
+  }
+}
+
+/** A text editor showing `text` at `uri`; `setDecorations` keeps the latest ranges of each decoration type. */
+export class FakeTextEditor {
+  readonly decorations = new Map<FakeDecorationType, readonly Range[]>();
+  readonly document: vscode.TextDocument;
+
+  constructor(uri: Uri, public text: string) {
+    this.document = { uri, getText: () => this.text } as unknown as vscode.TextDocument;
+  }
+
+  setDecorations(type: FakeDecorationType, ranges: readonly Range[]): void {
+    this.decorations.set(type, ranges);
+  }
+}
+
+/** An in-memory `vscode.Memento`, as `ExtensionContext.globalState` is. */
+export class FakeMemento {
+  private readonly values = new Map<string, unknown>();
+
+  keys(): readonly string[] {
+    return [...this.values.keys()];
+  }
+
+  get<T>(key: string, defaultValue?: T): T | undefined {
+    return this.values.has(key) ? (this.values.get(key) as T) : defaultValue;
+  }
+
+  update(key: string, value: unknown): Promise<void> {
+    this.values.set(key, value);
+    return Promise.resolve();
   }
 }
 
@@ -286,6 +346,10 @@ export interface VscodeMockState {
   readonly appliedEdits: FakeReplacement[];
   /** Watchers made by `workspace.createFileSystemWatcher`, in creation order. */
   readonly fileSystemWatchers: FakeFileSystemWatcher[];
+  /** Types made by `window.createTextEditorDecorationType`, in creation order. */
+  readonly decorationTypes: FakeDecorationType[];
+  /** `window.visibleTextEditors`; `changeVisibleTextEditors` replaces them and reports the change. */
+  visibleTextEditors: readonly FakeTextEditor[];
 }
 
 export const vscodeMock: VscodeMockState = {
@@ -314,6 +378,8 @@ export const vscodeMock: VscodeMockState = {
   webviewPanels: [],
   appliedEdits: [],
   fileSystemWatchers: [],
+  decorationTypes: [],
+  visibleTextEditors: [],
 };
 
 let didCloseTextDocument = new EventEmitter<vscode.TextDocument>();
@@ -325,6 +391,7 @@ let didChangeExtensions = new EventEmitter<void>();
 let didChangeActiveColorTheme = new EventEmitter<{ readonly kind: ColorThemeKind }>();
 let didChangeWindowState = new EventEmitter<{ readonly focused: boolean }>();
 let didSaveTextDocument = new EventEmitter<vscode.TextDocument>();
+let didChangeVisibleTextEditors = new EventEmitter<readonly vscode.TextEditor[]>();
 
 export function resetVscodeMock(): void {
   vscodeMock.commands.clear();
@@ -352,6 +419,8 @@ export function resetVscodeMock(): void {
   vscodeMock.webviewPanels.length = 0;
   vscodeMock.appliedEdits.length = 0;
   vscodeMock.fileSystemWatchers.length = 0;
+  vscodeMock.decorationTypes.length = 0;
+  vscodeMock.visibleTextEditors = [];
   didCloseTextDocument = new EventEmitter();
   didChangeTextDocument = new EventEmitter();
   didChangeActiveTextEditor = new EventEmitter();
@@ -361,6 +430,7 @@ export function resetVscodeMock(): void {
   didChangeActiveColorTheme = new EventEmitter();
   didChangeWindowState = new EventEmitter();
   didSaveTextDocument = new EventEmitter();
+  didChangeVisibleTextEditors = new EventEmitter();
 }
 
 /** Sets a setting by full key and reports it as changed, affecting that key and its enclosing sections. */
@@ -383,6 +453,22 @@ export function changeColorThemeKind(kind: ColorThemeKind): void {
 /** Reports the window gaining or losing focus. */
 export function changeWindowFocus(isFocused: boolean): void {
   didChangeWindowState.fire({ focused: isFocused });
+}
+
+/** Replaces `window.visibleTextEditors` and reports the change. */
+export function changeVisibleTextEditors(editors: readonly FakeTextEditor[]): void {
+  vscodeMock.visibleTextEditors = editors;
+  didChangeVisibleTextEditors.fire(editors as unknown as readonly vscode.TextEditor[]);
+}
+
+/** Replaces the text `editor` shows and reports its document as changed by that edit. */
+export function editText(editor: FakeTextEditor, text: string): void {
+  editor.text = text;
+  didChangeTextDocument.fire({
+    document: editor.document,
+    contentChanges: [{ text } as vscode.TextDocumentContentChangeEvent],
+    reason: undefined,
+  });
 }
 
 export function fireDidSaveTextDocument(document: vscode.TextDocument): void {
@@ -583,6 +669,24 @@ export const extensions = {
 export const window = {
   get activeTextEditor(): vscode.TextEditor | undefined {
     return vscodeMock.activeTextEditor;
+  },
+
+  get visibleTextEditors(): readonly FakeTextEditor[] {
+    return vscodeMock.visibleTextEditors;
+  },
+
+  onDidChangeVisibleTextEditors(
+    listener: Listener<readonly vscode.TextEditor[]>,
+    thisArgs?: unknown,
+    disposables?: DisposableLike[],
+  ): Disposable {
+    return didChangeVisibleTextEditors.event(listener, thisArgs, disposables);
+  },
+
+  createTextEditorDecorationType(options: vscode.DecorationRenderOptions): FakeDecorationType {
+    const type = new FakeDecorationType(options);
+    vscodeMock.decorationTypes.push(type);
+    return type;
   },
 
   get activeColorTheme(): { readonly kind: ColorThemeKind } {

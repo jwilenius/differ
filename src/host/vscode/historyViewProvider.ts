@@ -45,6 +45,7 @@ import {
 } from "./historyRepositoryDiscovery";
 import type { NestedRepositoryFinder, RepositoryChoice, RepositoryRootFinder } from "./historyRepositoryDiscovery";
 import { describeHistoryStatus } from "./historyStatusBar";
+import type { SelectedChangeHighlights } from "./selectedChangeHighlighter";
 
 export const HISTORY_VIEW_ID = "jwDiffer.history";
 export const OPEN_HISTORY_COMMAND = "jwDiffer.openHistory";
@@ -83,6 +84,8 @@ export interface HistoryViewProviderOptions {
   readonly mediaRoot: vscode.Uri;
   readonly fileOpener: HistoryFileOpener;
   readonly log: HistoryLog;
+  /** Follows the active repository's selection in text editors. */
+  readonly selectionHighlights: SelectedChangeHighlights;
   /** Defaults to a `GitComparisonRepository` for `root`. */
   readonly createRepository?: (root: string, onCleanupError: (error: unknown) => void) => ClosableHistoryRepository;
   /** Defaults to Git. */
@@ -168,6 +171,7 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider {
   private readonly workspaceSubscription: vscode.Disposable;
   private readonly configurationSubscription: vscode.Disposable;
   private readonly openedFileSubscription: vscode.Disposable;
+  private readonly highlightSubscription: vscode.Disposable;
   /** The active repository's index; working-change rows also refresh on saves and when the window gains focus. */
   private readonly indexWatchers = new GitIndexWatchers(() => this.scheduleWorkingRefresh());
   private readonly workingChangeTriggers: vscode.Disposable;
@@ -221,6 +225,7 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider {
       }
     });
     this.openedFileSubscription = options.fileOpener.onDidChangeOpenedFile(() => this.publishOpenedFile());
+    this.highlightSubscription = options.selectionHighlights.onDidChangeMode(() => this.publish());
     this.workingChangeTriggers = vscode.Disposable.from(
       this.indexWatchers,
       vscode.workspace.onDidSaveTextDocument(() => this.scheduleWorkingRefresh()),
@@ -276,6 +281,7 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider {
     this.workspaceSubscription.dispose();
     this.configurationSubscription.dispose();
     this.openedFileSubscription.dispose();
+    this.highlightSubscription.dispose();
     this.workingChangeTriggers.dispose();
     clearTimeout(this.workingRefreshTimer);
     const repositories = this.sessions.map((session) => {
@@ -524,6 +530,8 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider {
         return this.switchRepository(message.repositoryId);
       case "chooseRepository":
         return this.chooseRepository();
+      case "cycleHighlight":
+        return this.options.selectionHighlights.cycleMode();
     }
   }
 
@@ -890,13 +898,14 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider {
       return;
     }
     this.updateStatusBar();
+    const session = this.active;
+    const state = session?.controller.getState() ?? this.emptyState();
+    this.options.selectionHighlights.showSelection(session ?? null, state);
     const view = this.view;
     if (!view) {
       return;
     }
 
-    const session = this.active;
-    const state = session?.controller.getState() ?? this.emptyState();
     const presentation = session?.presentation ?? INITIAL_PRESENTATION;
     const filter = { search: presentation.search, branchOid: presentation.branch?.tipOid ?? null };
     const visibleOids = this.visibility.visibleOids(state.history, filter);
@@ -916,6 +925,7 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider {
       wireRevision,
       openedFile: this.options.fileOpener.openedFile,
       selectBranch: this.selectBranchButton(session),
+      highlightMode: this.options.selectionHighlights.mode,
     };
 
     if (!view.visible || this.document === null) {

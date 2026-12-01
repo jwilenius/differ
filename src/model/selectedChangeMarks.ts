@@ -4,6 +4,20 @@ import type { Hunk, LineDiffResult } from "../core/lineDiff";
 /** Whether the working text still has a selected change as the selection left it, or has changed it since. */
 export type ChangeMarkKind = "current" | "edited";
 
+/** How editors show the selected changes: not at all, by a bar beside each changed line, or also on the lines' text. */
+export type HighlightMode = "off" | "gutter" | "gutterAndText";
+
+/**
+ * What the Gutter mode shows at the left edge of one working line's text: a bar if it is marked, and a wedge on each
+ * edge with removed lines.
+ */
+export interface GutterMarker {
+  readonly line: number;
+  readonly bar: ChangeMarkKind | null;
+  readonly above: ChangeMarkKind | null;
+  readonly below: ChangeMarkKind | null;
+}
+
 /** Working-text lines from `start` up to, but not including, `end`. */
 export interface LineRange {
   readonly start: number;
@@ -76,6 +90,45 @@ export function markSelectedChanges({ resultLines, hunks }: SelectedChanges, wor
   }
 
   return { current: toRanges(current), edited: toRanges(edited), gaps: [...gaps.values()] };
+}
+
+/** The mode after `mode` in the cycle off, gutter, gutter and text, then off again. */
+export function nextHighlightMode(mode: HighlightMode): HighlightMode {
+  switch (mode) {
+    case "off":
+      return "gutter";
+    case "gutter":
+      return "gutterAndText";
+    case "gutterAndText":
+      return "off";
+  }
+}
+
+/**
+ * The Gutter mode's markers of `marks`, one per line with any, in line order. Two removals on the same edge of a line
+ * show as one, which is edited if either is.
+ */
+export function gutterMarkers(marks: SelectedChangeMarks): GutterMarker[] {
+  const markersByLine = new Map<number, GutterMarker>();
+  const addTo = (line: number, part: Partial<Omit<GutterMarker, "line">>): void => {
+    const marker = markersByLine.get(line) ?? { line, bar: null, above: null, below: null };
+    markersByLine.set(line, { ...marker, ...part });
+  };
+
+  for (const kind of ["current", "edited"] as const) {
+    for (const range of marks[kind]) {
+      for (let line = range.start; line < range.end; line++) {
+        addTo(line, { bar: kind });
+      }
+    }
+  }
+  for (const gap of marks.gaps) {
+    const isShownAlready = markersByLine.get(gap.line)?.[gap.edge] === "edited";
+    if (!isShownAlready) {
+      addTo(gap.line, { [gap.edge]: gap.kind });
+    }
+  }
+  return [...markersByLine.values()].sort((a, b) => a.line - b.line);
 }
 
 /** Lines of `text` without a leading byte order mark, which Git keeps but an editor's text leaves out. */

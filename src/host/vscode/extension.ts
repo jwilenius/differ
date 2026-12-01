@@ -8,6 +8,7 @@ import { GitExecutableLocator } from "./gitExecutableLocator";
 import { HISTORY_DOCUMENT_SCHEME, HistoryDiffProvider } from "./historyDiffProvider";
 import { candidateDirectories, discoverRepositoryRoots, findGitRepositoryRoot } from "./historyRepositoryDiscovery";
 import { HISTORY_VIEW_ID, HistoryViewProvider, OPEN_HISTORY_COMMAND } from "./historyViewProvider";
+import { SelectedChangeHighlighter } from "./selectedChangeHighlighter";
 import { MergeViewPanel } from "./mergeViewPanel";
 import { registerScmChangeCommands } from "./scmChangeCommands";
 import { SyntaxHighlighting } from "./syntaxHighlighting";
@@ -15,6 +16,7 @@ import { TwoWayDiffPanels } from "./twoWayDiffPanel";
 
 const CONTEXT_HAS_CONFLICTS = "jwDiffer.hasConflicts";
 const REFRESH_HISTORY_COMMAND = "jwDiffer.refreshHistory";
+const CYCLE_HIGHLIGHT_COMMAND = "jwDiffer.cycleHighlightSelectedChanges";
 const RESOLVE_CONFLICTS_COMMAND = "jwDiffer.resolveConflicts";
 const RESOLVE_CONFLICT_IN_FILE_COMMAND = "jwDiffer.resolveConflictInFile";
 const HISTORY_OUTPUT_CHANNEL = "jw-differ History";
@@ -221,17 +223,20 @@ function forgetMergeView(key: string, opening: Promise<MergeViewPanel>): void {
 function activateHistory(context: vscode.ExtensionContext, { mediaRoot, highlighter, log }: Services): void {
   const diffPanels = new TwoWayDiffPanels({ mediaRoot, highlighter, log: (message) => log.appendLine(message) });
   const diffProvider = new HistoryDiffProvider(diffPanels);
-  const view = new HistoryViewProvider({ mediaRoot, fileOpener: diffProvider, log });
+  const selectionHighlights = new SelectedChangeHighlighter(context.globalState, log);
+  const view = new HistoryViewProvider({ mediaRoot, fileOpener: diffProvider, log, selectionHighlights });
   historyView = view;
 
   context.subscriptions.push(
     view,
+    selectionHighlights,
     diffPanels,
     diffProvider,
     vscode.workspace.registerTextDocumentContentProvider(HISTORY_DOCUMENT_SCHEME, diffProvider),
     vscode.window.registerWebviewViewProvider(HISTORY_VIEW_ID, view),
     vscode.commands.registerCommand(OPEN_HISTORY_COMMAND, () => view.reveal()),
     vscode.commands.registerCommand(REFRESH_HISTORY_COMMAND, () => view.refresh()),
+    vscode.commands.registerCommand(CYCLE_HIGHLIGHT_COMMAND, () => selectionHighlights.cycleMode()),
     registerScmChangeCommands(diffPanels, (message) => log.appendLine(message)),
   );
 }

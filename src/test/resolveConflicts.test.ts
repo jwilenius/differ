@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as vscode from "vscode";
 import { activate } from "../host/vscode/extension";
 import { createConflictRepository, divergeBranches, mergeFeature } from "./gitConflictFixture";
-import { resetVscodeMock, vscodeMock } from "./vscodeMock";
+import { FakeMemento, resetVscodeMock, vscodeMock } from "./vscodeMock";
 
 let repo: string;
 
@@ -18,7 +18,7 @@ function disposeSubscriptions(): void {
 /** Activates with an extension folder that has no regex engine; the picker never highlights. */
 function activateExtension(): void {
   const folder = os.tmpdir();
-  activate({ subscriptions, extensionUri: vscode.Uri.file(folder), extensionPath: folder } as unknown as vscode.ExtensionContext);
+  activate({ subscriptions, extensionUri: vscode.Uri.file(folder), extensionPath: folder, globalState: new FakeMemento() } as unknown as vscode.ExtensionContext);
 }
 
 beforeEach(() => {

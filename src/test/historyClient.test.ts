@@ -194,6 +194,7 @@ describe("history client", () => {
     webview.change(webview.find("select.mainline-select", (element) => element.dataset.oid === A), "2");
     webview.click(webview.element("history-clear-selection"));
     webview.click(webview.element("history-select-branch"));
+    webview.click(webview.element("history-highlight-changes"));
 
     expect(webview.intents()).toEqual([
       { type: "refresh", revision: 7 },
@@ -204,6 +205,7 @@ describe("history client", () => {
       { type: "mainline", revision: 7, oid: A, parentNumber: 2 },
       { type: "select", revision: 7, oids: [], focusedOid: null },
       { type: "selectBranch", revision: 7 },
+      { type: "cycleHighlight", revision: 7 },
     ]);
   });
 
@@ -233,6 +235,7 @@ describe("history client", () => {
         wireRevision: 3,
         openedFile: null,
         selectBranch: { isEnabled: false, title: "No checked-out commit to select a branch from" },
+        highlightMode: "off",
       },
     );
     const webview = new FakeWebview().load(html);

@@ -41,7 +41,7 @@ Press `F5` in VS Code to launch an Extension Development Host, then open `sample
 
 ## Architecture
 
-The merge and history logic know nothing about VS Code or HTML, so a second front end — a TUI — only has to supply a
+The merge and history logic know nothing about VS Code or HTML, so a second front end (a TUI) only has to supply a
 renderer. `src/test/layering.test.ts` asserts these boundaries rather than trusting them.
 
 ```
@@ -76,7 +76,7 @@ src/host/    VS Code wiring: webview panels, commands, message validation
 | `src/model/mergeDocument.ts`              | Port onto the host's editable document                           |
 | `src/render/renderer.ts`                  | `MergeRenderer` seam a TUI can implement                         |
 | `src/render/html/rowMarkup.ts`            | Rows, word spans, gutter arrows/checkboxes, menus → HTML         |
-| `src/render/html/changeHighlight.ts`      | IntelliJ change colour per block (added/deleted/modified)        |
+| `src/render/html/changeHighlight.ts`      | IntelliJ change color per block (added/deleted/modified)         |
 | `src/render/html/htmlRenderer.ts`         | Page shell, CSP, toolbar                                         |
 | `src/host/vscode/mergeViewPanel.ts`       | Webview lifecycle, messages, document edits                      |
 | `src/model/historyTypes.ts`               | History domain types and the `HistoryRepository` port            |
@@ -102,7 +102,7 @@ src/host/    VS Code wiring: webview panels, commands, message validation
 | `src/host/vscode/historyMessages.ts`      | Validation of every message from the history webview             |
 | `src/host/vscode/gitIndexWatchers.ts`     | Index file watchers that refresh conflicts and working changes   |
 | `src/model/twoWayDiff.ts`                 | Line blocks and word spans for the two-way diff                  |
-| `src/render/html/twoWayDiffRenderer.ts`   | IntelliJ-style two-pane diff HTML with token colours             |
+| `src/render/html/twoWayDiffRenderer.ts`   | IntelliJ-style two-pane diff HTML with token colors              |
 | `src/highlight/`                          | TextMate tokenizing and theme resolution (no VS Code import)     |
 | `src/host/vscode/syntaxHighlighting.ts`   | Finds grammars and the active theme among installed extensions   |
 | `src/host/vscode/twoWayDiffPanel.ts`      | The reusable diff tab and its native-diff fallback               |
@@ -113,7 +113,7 @@ src/host/    VS Code wiring: webview panels, commands, message validation
 | `media/branchFilter.js`                   | Branch filter combobox: `createBranchFilter`, used by history    |
 | `media/overviewRuler.js`                  | Overview ruler of the diff and merge views: marks, scroll box    |
 | `media/grammars/`                         | Fallback grammars: VS Code's grammar-only built-ins + manifest   |
-| `media/themes/`                           | Fallback colour themes: VS Code's `theme-defaults` themes        |
+| `media/themes/`                           | Fallback color themes: VS Code's `theme-defaults` themes         |
 
 `media/*.js` is plain browser script, not bundled: each loads by its own `<script nonce>` tag under the webview CSP, and
 tests run it in a `vm` context with a fake DOM (`src/test/historyClientFixture.ts`). The history page loads

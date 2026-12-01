@@ -9,12 +9,20 @@ import { runHistoryGit } from "../../git/historyGitCommand";
 export type RepositoryRootFinder = (directory: string) => Promise<string | null>;
 
 /** Lists the repositories found below workspace folders; never throws. */
-export type NestedRepositoryFinder = (folders: readonly RepositoryScanFolder[]) => Promise<readonly RepositoryChoice[]>;
+export type NestedRepositoryFinder = (folders: readonly RepositoryScanFolder[], scan: RepositoryScanOptions) => Promise<readonly RepositoryChoice[]>;
 
 /** A local workspace folder, named as VS Code shows it. */
 export interface RepositoryScanFolder {
   readonly path: string;
   readonly name: string;
+}
+
+/** How far below each workspace folder the scan looks; dot directories and symbolic links are always skipped. */
+export interface RepositoryScanOptions {
+  /** Levels searched below each folder; 0 searches only the folder itself. */
+  readonly depth: number;
+  /** Directory names never descended into, at any depth. */
+  readonly excludedNames: readonly string[];
 }
 
 /** A repository the picker offers. */
@@ -29,10 +37,14 @@ interface LabelledRepository extends RepositoryChoice {
   readonly labelStart: string;
 }
 
-/** Levels below a workspace folder searched for repositories: its children and grandchildren. */
-const NESTED_REPOSITORY_DEPTH = 2;
+/** `jwDiffer.*` settings for the scan below workspace folders. */
+export const REPOSITORY_SCAN_DEPTH_SETTING = "repositoryScanDepth";
+export const REPOSITORY_SCAN_EXCLUDE_SETTING = "repositoryScanExclude";
+/** Matches the manifest's defaults: children and grandchildren, without `node_modules`. */
+export const DEFAULT_REPOSITORY_SCAN: RepositoryScanOptions = { depth: 2, excludedNames: ["node_modules"] };
+/** Matches the manifest's `maximum`, which VS Code does not enforce on hand-edited settings. */
+const MAX_REPOSITORY_SCAN_DEPTH = 5;
 const GIT_ENTRY = ".git";
-const SKIPPED_DIRECTORY = "node_modules";
 const labelCollator = new Intl.Collator(undefined, { sensitivity: "base" });
 
 export interface RepositoryDiscoveryResult {
@@ -60,18 +72,43 @@ export function workspaceScanFolders(): readonly RepositoryScanFolder[] {
 }
 
 /**
- * Repositories at each folder and up to two levels below it, sorted by label: directories holding a `.git` directory,
- * a `.git` file as linked worktrees and submodules have, or a link named `.git`. Only directory entries are read; dot directories,
- * `node_modules` and symbolic links are not descended into. A root found through several folders is listed once, for
- * the first. A repository below a folder is labelled by its relative path, prefixed with the folder's name when there
- * are several folders; one at a folder itself by the folder's name when there are several folders and by its directory
- * name otherwise. Labels that several repositories share, as when two folders have the same name, start with as many
- * parent directory names as needed to tell them apart.
+ * The scan the settings ask for. A depth outside 0 to 5 is moved into that range and a fraction dropped; a value of the
+ * wrong type falls back to the default, and exclusions that are not non-empty strings are ignored.
  */
-export async function findNestedRepositories(folders: readonly RepositoryScanFolder[]): Promise<readonly RepositoryChoice[]> {
+export function configuredRepositoryScan(): RepositoryScanOptions {
+  const configuration = vscode.workspace.getConfiguration("jwDiffer");
+  const depth = configuration.get<unknown>(REPOSITORY_SCAN_DEPTH_SETTING);
+  const excludedNames = configuration.get<unknown>(REPOSITORY_SCAN_EXCLUDE_SETTING);
+  return { depth: scanDepthOf(depth), excludedNames: excludedNamesOf(excludedNames) };
+}
+
+function scanDepthOf(value: unknown): number {
+  const isNumber = typeof value === "number" && Number.isFinite(value);
+  return isNumber ? Math.min(MAX_REPOSITORY_SCAN_DEPTH, Math.max(0, Math.floor(value))) : DEFAULT_REPOSITORY_SCAN.depth;
+}
+
+function excludedNamesOf(value: unknown): readonly string[] {
+  if (!Array.isArray(value)) {
+    return DEFAULT_REPOSITORY_SCAN.excludedNames;
+  }
+  return value.filter((name): name is string => typeof name === "string" && name !== "");
+}
+
+/**
+ * Repositories at each folder and up to `scan.depth` levels below it, sorted by label: directories holding a `.git`
+ * directory, a `.git` file as linked worktrees and submodules have, or a link named `.git`. Only directory entries are
+ * read; dot directories, symbolic links and directories named in `scan.excludedNames` are not descended into. A root
+ * found through several folders is listed once, for the first. A repository below a folder is labelled by its relative
+ * path, prefixed with the folder's name when there are several folders; one at a folder itself by the folder's name
+ * when there are several folders and by its directory name otherwise.
+ * Labels that several repositories share, as when two folders have the same name, start with as many parent directory
+ * names as needed to tell them apart.
+ */
+export async function findNestedRepositories(folders: readonly RepositoryScanFolder[], scan: RepositoryScanOptions): Promise<readonly RepositoryChoice[]> {
   const isMultiRoot = folders.length > 1;
+  const excludedNames = new Set(scan.excludedNames);
   const repositoriesByFolder = await Promise.all(folders.map(async (folder) => {
-    const directories = await findRepositoryDirectories(folder.path, 0);
+    const directories = await findRepositoryDirectories(folder.path, scan.depth, excludedNames);
     const repositories = await Promise.all(directories.map((directory) => labelRepository(folder, directory, isMultiRoot)));
     return repositories.filter((repository): repository is LabelledRepository => repository !== null);
   }));
@@ -121,22 +158,22 @@ function withParentInLabel(repository: LabelledRepository): LabelledRepository {
   return { root: repository.root, label: `${path.basename(parent)}/${repository.label}`, labelStart: parent };
 }
 
-/** `directory` when it holds a `.git` entry, then repository directories below it down to the scan depth. */
-async function findRepositoryDirectories(directory: string, depth: number): Promise<readonly string[]> {
+/** `directory` when it holds a `.git` entry, then repository directories down to `levelsBelow` levels below it. */
+async function findRepositoryDirectories(directory: string, levelsBelow: number, excludedNames: ReadonlySet<string>): Promise<readonly string[]> {
   const entries = await readDirectoryEntries(directory);
   const isRepository = entries.some((entry) => entry.name === GIT_ENTRY && (entry.isDirectory() || entry.isFile() || entry.isSymbolicLink()));
   const own = isRepository ? [directory] : [];
-  if (depth === NESTED_REPOSITORY_DEPTH) {
+  if (levelsBelow <= 0) {
     return own;
   }
-  const subdirectories = entries.filter(isScannedSubdirectory);
-  const nested = await Promise.all(subdirectories.map((entry) => findRepositoryDirectories(path.join(directory, entry.name), depth + 1)));
+  const subdirectories = entries.filter((entry) => isScannedSubdirectory(entry, excludedNames));
+  const nested = await Promise.all(subdirectories.map((entry) => findRepositoryDirectories(path.join(directory, entry.name), levelsBelow - 1, excludedNames)));
   return [...own, ...nested.flat()];
 }
 
 /** A plain directory worth searching; a symbolic link reports neither as a directory nor here. */
-function isScannedSubdirectory(entry: Dirent): boolean {
-  return entry.isDirectory() && !entry.name.startsWith(".") && entry.name !== SKIPPED_DIRECTORY;
+function isScannedSubdirectory(entry: Dirent, excludedNames: ReadonlySet<string>): boolean {
+  return entry.isDirectory() && !entry.name.startsWith(".") && !excludedNames.has(entry.name);
 }
 
 /** Entries of `directory`; none when it cannot be read, as a scan only skips what it cannot see. */

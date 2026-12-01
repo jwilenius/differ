@@ -34,10 +34,13 @@ import { parseHistoryMessage } from "./historyMessages";
 import type { HistoryMessage } from "./historyMessages";
 import {
   candidateDirectories,
+  configuredRepositoryScan,
   discoverRepositoryRoots,
   findGitRepositoryRoot,
   findNestedRepositories,
   listRepositoryChoices,
+  REPOSITORY_SCAN_DEPTH_SETTING,
+  REPOSITORY_SCAN_EXCLUDE_SETTING,
   workspaceScanFolders,
 } from "./historyRepositoryDiscovery";
 import type { NestedRepositoryFinder, RepositoryChoice, RepositoryRootFinder } from "./historyRepositoryDiscovery";
@@ -184,7 +187,7 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider {
   /** The one discovery running; calls made meanwhile mark it stale so it runs once more with current folders. */
   private discovery: Promise<void> | undefined;
   private isDiscoveryStale = false;
-  /** Discovery starts with the panel; folder changes before that are picked up then. */
+  /** Discovery starts with the panel; folder and scan setting changes before that are picked up then. */
   private hasDiscovered = false;
   /** Explains an empty repository list, such as Git missing. */
   private discoveryProblem: string | null = null;
@@ -210,6 +213,11 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider {
     this.configurationSubscription = vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration(`jwDiffer.${MAX_COMMITS_SETTING}`)) {
         this.reloadLoadedSessions();
+      }
+      const isScanChanged = event.affectsConfiguration(`jwDiffer.${REPOSITORY_SCAN_DEPTH_SETTING}`)
+        || event.affectsConfiguration(`jwDiffer.${REPOSITORY_SCAN_EXCLUDE_SETTING}`);
+      if (isScanChanged && this.hasDiscovered) {
+        void this.discoverRepositories();
       }
     });
     this.openedFileSubscription = options.fileOpener.onDidChangeOpenedFile(() => this.publishOpenedFile());
@@ -299,7 +307,7 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider {
   private async discoverUntilCurrent(): Promise<void> {
     do {
       this.isDiscoveryStale = false;
-      const nestedScan = this.findNestedRepositories(workspaceScanFolders());
+      const nestedScan = this.findNestedRepositories(workspaceScanFolders(), configuredRepositoryScan());
       const result = await discoverRepositoryRoots(candidateDirectories(), this.findRepositoryRoot, (directory, error) => this.logInspectionError(directory, error));
       if (this.isDisposed) {
         return;

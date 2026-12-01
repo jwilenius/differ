@@ -5,12 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as vscode from "vscode";
 import {
   candidateDirectories,
+  configuredRepositoryScan,
+  DEFAULT_REPOSITORY_SCAN,
   discoverRepositoryRoots,
   findGitRepositoryRoot,
   findNestedRepositories,
   listRepositoryChoices,
   workspaceScanFolders,
 } from "../host/vscode/historyRepositoryDiscovery";
+import type { RepositoryScanOptions } from "../host/vscode/historyRepositoryDiscovery";
 import { createHistoryRepository, disposeHistoryRepository } from "./gitHistoryFixture";
 import { resetVscodeMock, vscodeMock } from "./vscodeMock";
 
@@ -56,8 +59,8 @@ describe("findNestedRepositories", () => {
     return directory;
   }
 
-  function findInParent(): ReturnType<typeof findNestedRepositories> {
-    return findNestedRepositories([{ path: parent, name: "parent" }]);
+  function findInParent(scan: RepositoryScanOptions = DEFAULT_REPOSITORY_SCAN): ReturnType<typeof findNestedRepositories> {
+    return findNestedRepositories([{ path: parent, name: "parent" }], scan);
   }
 
   beforeEach(() => {
@@ -86,6 +89,36 @@ describe("findNestedRepositories", () => {
     const found = await findInParent();
 
     expect(found).toEqual([{ root: parent, label: path.basename(parent) }, { root: library, label: "vendor/lib" }]);
+  });
+
+  it("searches only the folder itself at depth 0", async () => {
+    fs.mkdirSync(path.join(parent, ".git"));
+    makeRepository("alpha");
+
+    const found = await findInParent({ depth: 0, excludedNames: [] });
+
+    expect(found).toEqual([{ root: parent, label: path.basename(parent) }]);
+  });
+
+  it("finds deeper repositories at a greater depth", async () => {
+    const deep = makeRepository("group/sub/deep");
+    makeRepository("group/sub/deeper/too-deep");
+
+    const found = await findInParent({ depth: 3, excludedNames: [] });
+
+    expect(found).toEqual([{ root: deep, label: "group/sub/deep" }]);
+  });
+
+  it("skips folders whose name is excluded at any depth, and only those", async () => {
+    makeRepository("build");
+    makeRepository("group/build");
+    makeRepository("vendor/lib");
+    const modules = makeRepository("node_modules/package");
+    const buildTools = makeRepository("build-tools");
+
+    const found = await findInParent({ depth: 2, excludedNames: ["build", "vendor"] });
+
+    expect(found).toEqual([{ root: buildTools, label: "build-tools" }, { root: modules, label: "node_modules/package" }]);
   });
 
   it("counts a .git file, as worktrees and submodules have", async () => {
@@ -125,7 +158,7 @@ describe("findNestedRepositories", () => {
       { path: parent, name: "parent" },
     ];
 
-    const found = await findNestedRepositories(folders);
+    const found = await findNestedRepositories(folders, DEFAULT_REPOSITORY_SCAN);
 
     expect(found).toEqual([{ root: alpha, label: "First/alpha" }, { root: beta, label: "Second/beta" }]);
   });
@@ -139,7 +172,7 @@ describe("findNestedRepositories", () => {
       { path: path.join(parent, "home", "app"), name: "app" },
     ];
 
-    const found = await findNestedRepositories(folders);
+    const found = await findNestedRepositories(folders, DEFAULT_REPOSITORY_SCAN);
 
     expect(found).toEqual([
       { root: workWeb, label: "app/web" },
@@ -156,7 +189,7 @@ describe("findNestedRepositories", () => {
       { path: path.join(parent, "b", "work", "app"), name: "app" },
     ];
 
-    const found = await findNestedRepositories(folders);
+    const found = await findNestedRepositories(folders, DEFAULT_REPOSITORY_SCAN);
 
     expect(found).toEqual([{ root: first, label: "a/work/app/api" }, { root: second, label: "b/work/app/api" }]);
   });
@@ -169,13 +202,48 @@ describe("findNestedRepositories", () => {
       { path: path.join(parent, "other"), name: "other" },
     ];
 
-    const found = await findNestedRepositories(folders);
+    const found = await findNestedRepositories(folders, DEFAULT_REPOSITORY_SCAN);
 
     expect(found).toEqual([{ root: web, label: "Frontend" }, { root: library, label: "Frontend/packages/ui" }]);
   });
 
   it("finds nothing in a folder that cannot be read", async () => {
-    expect(await findNestedRepositories([{ path: path.join(parent, "missing"), name: "missing" }])).toEqual([]);
+    expect(await findNestedRepositories([{ path: path.join(parent, "missing"), name: "missing" }], DEFAULT_REPOSITORY_SCAN)).toEqual([]);
+  });
+});
+
+describe("configuredRepositoryScan", () => {
+  beforeEach(() => resetVscodeMock());
+
+  it("scans two levels below each folder, skipping node_modules, by default", () => {
+    expect(configuredRepositoryScan()).toEqual({ depth: 2, excludedNames: ["node_modules"] });
+  });
+
+  it("reads the configured depth and excluded folder names", () => {
+    vscodeMock.configuration.set("jwDiffer.repositoryScanDepth", 4);
+    vscodeMock.configuration.set("jwDiffer.repositoryScanExclude", ["build", "vendor"]);
+
+    expect(configuredRepositoryScan()).toEqual({ depth: 4, excludedNames: ["build", "vendor"] });
+  });
+
+  it("keeps a hand-edited depth within 0 to 5 and whole", () => {
+    vscodeMock.configuration.set("jwDiffer.repositoryScanDepth", 9);
+    expect(configuredRepositoryScan().depth).toBe(5);
+
+    vscodeMock.configuration.set("jwDiffer.repositoryScanDepth", -1);
+    expect(configuredRepositoryScan().depth).toBe(0);
+
+    vscodeMock.configuration.set("jwDiffer.repositoryScanDepth", 2.7);
+    expect(configuredRepositoryScan().depth).toBe(2);
+  });
+
+  it("falls back to the defaults for values of the wrong type and ignores entries that are not names", () => {
+    vscodeMock.configuration.set("jwDiffer.repositoryScanDepth", "deep");
+    vscodeMock.configuration.set("jwDiffer.repositoryScanExclude", "build");
+    expect(configuredRepositoryScan()).toEqual({ depth: 2, excludedNames: ["node_modules"] });
+
+    vscodeMock.configuration.set("jwDiffer.repositoryScanExclude", ["build", 3, ""]);
+    expect(configuredRepositoryScan().excludedNames).toEqual(["build"]);
   });
 });
 

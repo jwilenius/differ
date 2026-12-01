@@ -10,7 +10,7 @@ import {
   OPEN_HISTORY_COMMAND,
   WORKING_REFRESH_DELAY_MS,
 } from "../host/vscode/historyViewProvider";
-import type { RepositoryChoice, RepositoryScanFolder } from "../host/vscode/historyRepositoryDiscovery";
+import type { RepositoryChoice, RepositoryScanFolder, RepositoryScanOptions } from "../host/vscode/historyRepositoryDiscovery";
 import type { ClosableHistoryRepository } from "../host/vscode/historyViewProvider";
 import type {
   ComparisonRequest,
@@ -340,6 +340,7 @@ describe("HistoryViewProvider", () => {
   /** What scanning the workspace folders finds below them. */
   let nestedRepositories: readonly RepositoryChoice[];
   let nestedScans: (readonly RepositoryScanFolder[])[];
+  let nestedScanOptions: RepositoryScanOptions[];
   /** Settles when the scan below the workspace folders may finish. */
   let nestedScanGate: Promise<void>;
   /** What every repository root lookup throws, as when Git is missing; null when lookups succeed. */
@@ -368,8 +369,9 @@ describe("HistoryViewProvider", () => {
     });
   }
 
-  async function scanNestedRepositories(folders: readonly RepositoryScanFolder[]): Promise<readonly RepositoryChoice[]> {
+  async function scanNestedRepositories(folders: readonly RepositoryScanFolder[], scan: RepositoryScanOptions): Promise<readonly RepositoryChoice[]> {
     nestedScans.push(folders);
+    nestedScanOptions.push(scan);
     await nestedScanGate;
     return nestedRepositories;
   }
@@ -406,6 +408,7 @@ describe("HistoryViewProvider", () => {
     directoriesOutsideRepositories = [];
     nestedRepositories = [];
     nestedScans = [];
+    nestedScanOptions = [];
     nestedScanGate = Promise.resolve();
     rootLookupError = null;
     initialLoadFailure = null;
@@ -1830,6 +1833,48 @@ describe("HistoryViewProvider", () => {
     expect(vscodeMock.messages.map((message) => message.text)).toEqual([
       "The pinned base 33333333 is not reachable from the loaded refs; it stays pinned.",
     ]);
+  });
+
+  describe("repository scan settings", () => {
+    it("scans with the configured depth and excluded folder names", async () => {
+      vscodeMock.configuration.set("jwDiffer.repositoryScanDepth", 3);
+      vscodeMock.configuration.set("jwDiffer.repositoryScanExclude", ["build"]);
+
+      await open();
+
+      expect(nestedScanOptions).toEqual([{ depth: 3, excludedNames: ["build"] }]);
+    });
+
+    it("rescans when either setting changes", async () => {
+      await open();
+
+      changeConfiguration("jwDiffer.repositoryScanDepth", 4);
+      await settle();
+      changeConfiguration("jwDiffer.repositoryScanExclude", ["build"]);
+      await settle();
+
+      expect(nestedScanOptions).toEqual([
+        { depth: 2, excludedNames: ["node_modules"] },
+        { depth: 4, excludedNames: ["node_modules"] },
+        { depth: 4, excludedNames: ["build"] },
+      ]);
+    });
+
+    it("does not rescan for other settings or before the panel first opens", async () => {
+      provider = createProvider();
+      changeConfiguration("jwDiffer.repositoryScanDepth", 4);
+      await settle();
+      expect(nestedScans).toHaveLength(0);
+
+      view = createFakeWebviewView();
+      provider.resolveWebviewView(view);
+      loadDocument(view);
+      await settle();
+      changeConfiguration("jwDiffer.historyDiffViewer", "native");
+      await settle();
+
+      expect(nestedScans).toHaveLength(1);
+    });
   });
 
   describe("commit cap setting", () => {

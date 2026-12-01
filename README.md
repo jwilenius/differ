@@ -153,6 +153,44 @@ _**Staged changes** and **Unstaged changes** selected together replay on HEAD, S
 - Example: on `A ← B ← C ← D`, where B adds `b.txt`, C adds `c.txt` and D adds `d.txt`, selecting B and D compares against A and shows only `b.txt` and `d.txt`.
 - Opened diffs are snapshots: changing the selection later does not alter a diff that is already open.
 
+### Highlighting selected changes in editors
+
+The highlight button marks, in every visible text editor, the lines that the selected commits or uncommitted changes changed in that file.
+The button is after ↻ in the panel toolbar, and it cycles through three modes: **Off**, **Gutter**, and **Gutter + text**, then **Off** again.
+The command **jw-differ: Cycle Highlight of Selected Changes** does the same.
+The button's tooltip names the current mode and what the next click does.
+VS Code remembers the mode across sessions, and it starts at **Off**.
+
+- **Off** draws no marks.
+- **Gutter** draws a thin bar at the left edge of each changed line's text and a mark in the overview ruler, and it leaves the rest of the line unmarked.
+- **Gutter + text** draws the bars and ruler marks, plus a faint background on each changed line and a thin line where lines were removed.
+
+Each mark has one of two colors:
+
+- A line that the working file still has as the selection left it gets a blue bar and ruler mark, and in **Gutter + text** a faint blue background.
+- A line that the selection changed and that has been edited since gets yellow marks instead.
+  jw-differ marks the line that replaced it at the same offset in the edited block, or the last line of that block if the block got shorter.
+- A deletion gets a small blue wedge at the left edge of the text, on the top edge of the line after the removed lines or, at the end of the file, on the bottom edge of the last line.
+  In **Gutter + text**, a thin blue line also runs along that edge.
+  The deletion marks are yellow if lines were inserted there since, and yellow deletion marks also show selected lines that were deleted since.
+
+The bars and wedges are in the text area, so the margin left of the text stays free for breakpoints and source control's change bars.
+Clicking left of a marked line's number sets a breakpoint, as on any other line.
+The bars and wedges take their colors from the [theme colors](#customizing-colors) `jwDiffer.selectedChangeBar` and `jwDiffer.selectedChangeEditedBar`.
+
+The highlights have these limits:
+
+- The bar is 3 pixels wide and lies under the first 3 pixels of a character in the line's first column, without moving the text.
+- The bars and wedges scroll out of view with the text when you scroll the editor sideways, while the ruler marks stay.
+- jw-differ compares the result version from the panel's comparison with the editor's current text, including unsaved edits, and maps the marks again 300 ms after you stop typing.
+- The highlights follow the selection, the active repository and the open editors, and clear when nothing is selected, the comparison fails, or replay stops at a commit that does not apply.
+  While a new comparison runs, the previous highlights stay until it finishes.
+- jw-differ reads each file's two versions once per comparison, when an editor first shows the file, from the snapshot the panel already compared.
+  Typing reruns only the line diff between the result version and the editor's text in memory, and runs no Git command.
+- Files without text to compare, such as binary files, and files the selection deleted get no highlights.
+  Symbolic links and Git Large File Storage (LFS) files get none either, because Git stores a link's target path or an LFS pointer instead of the text the editor shows.
+- An incomplete comparison leaves out the unstaged files past its first 5,000 changed paths, as [Uncommitted changes](#uncommitted-changes) describes, and those files get no highlights.
+
 ### The diff view
 
 Files open in an IntelliJ-style side-by-side diff rather than VS Code's padded one:
@@ -349,28 +387,35 @@ Change colors are theme colors, not settings: see [Customizing colors](#customiz
 
 ## Customizing colors
 
-The change colors of the two-way diff and the merge view are theme colors: each has a default per theme kind, and `workbench.colorCustomizations` in `settings.json` overrides them for every theme or, under `"[Theme Name]"`, for one theme.
+The change colors of the two-way diff, the merge view and the [selected change highlights](#highlighting-selected-changes-in-editors) are theme colors: each has a default per theme kind, and `workbench.colorCustomizations` in `settings.json` overrides them for every theme or, under `"[Theme Name]"`, for one theme.
 Open views repaint when the setting changes.
 Color themes can set the same ids in their `colors`.
 
-| Id                                       | Paints                                                                    | Dark      | Light     | High contrast |
-| ---------------------------------------- | ------------------------------------------------------------------------- | --------- | --------- | ------------- |
-| `jwDiffer.diffAddedBackground`           | Two-way diff: added lines (green), their line numbers and ribbons         | `#2f4337` | `#e3f3e6` | `#1b3323`     |
-| `jwDiffer.diffDeletedBackground`         | Two-way diff: deleted lines (gray), their line numbers and ribbons        | `#484a4a` | `#ebebeb` | `#3a3a3a`     |
-| `jwDiffer.diffModifiedBackground`        | Two-way diff: modified lines (blue), their line numbers and ribbons       | `#28323d` | `#e6eefb` | `#1b2a3d`     |
-| `jwDiffer.diffModifiedWordBackground`    | Two-way diff: changed words inside modified lines                         | `#3e546e` | `#c5d7f5` | `#2e5788`     |
-| `jwDiffer.mergeConflictBackground`       | Merge: conflict lines (red)                                               | `#241f1f` | `#fff0ec` | `#3d2421`     |
-| `jwDiffer.mergeConflictStrongBackground` | Merge: a conflict's gutters, result line numbers, ribbons and words       | `#312623` | `#fbd4ca` | `#6b3a33`     |
-| `jwDiffer.mergeAddedBackground`          | Merge: added lines (green)                                                | `#25322a` | `#e3f3e6` | `#1b3323`     |
-| `jwDiffer.mergeAddedStrongBackground`    | Merge: an added block's gutters, result line numbers and ribbons          | `#25322a` | `#c9e8cf` | `#2b5537`     |
-| `jwDiffer.mergeDeletedBackground`        | Merge: deleted lines (gray)                                               | `#363737` | `#ebebeb` | `#3a3a3a`     |
-| `jwDiffer.mergeDeletedStrongBackground`  | Merge: a deleted block's gutters, result line numbers and ribbons         | `#363737` | `#d6d6d6` | `#555555`     |
-| `jwDiffer.mergeModifiedBackground`       | Merge: modified lines (blue)                                              | `#222930` | `#edf3fd` | `#1b2a3d`     |
-| `jwDiffer.mergeModifiedStrongBackground` | Merge: a modified block's gutters, result line numbers, ribbons and words | `#2f3d50` | `#c5d7f5` | `#2e5788`     |
+| Id                                           | Paints                                                                    | Dark        | Light       | High contrast |
+| -------------------------------------------- | ------------------------------------------------------------------------- | ----------- | ----------- | ------------- |
+| `jwDiffer.diffAddedBackground`               | Two-way diff: added lines (green), their line numbers and ribbons         | `#2f4337`   | `#e3f3e6`   | `#1b3323`     |
+| `jwDiffer.diffDeletedBackground`             | Two-way diff: deleted lines (gray), their line numbers and ribbons        | `#484a4a`   | `#ebebeb`   | `#3a3a3a`     |
+| `jwDiffer.diffModifiedBackground`            | Two-way diff: modified lines (blue), their line numbers and ribbons       | `#28323d`   | `#e6eefb`   | `#1b2a3d`     |
+| `jwDiffer.diffModifiedWordBackground`        | Two-way diff: changed words inside modified lines                         | `#3e546e`   | `#c5d7f5`   | `#2e5788`     |
+| `jwDiffer.mergeConflictBackground`           | Merge: conflict lines (red)                                               | `#241f1f`   | `#fff0ec`   | `#3d2421`     |
+| `jwDiffer.mergeConflictStrongBackground`     | Merge: a conflict's gutters, result line numbers, ribbons and words       | `#312623`   | `#fbd4ca`   | `#6b3a33`     |
+| `jwDiffer.mergeAddedBackground`              | Merge: added lines (green)                                                | `#25322a`   | `#e3f3e6`   | `#1b3323`     |
+| `jwDiffer.mergeAddedStrongBackground`        | Merge: an added block's gutters, result line numbers and ribbons          | `#25322a`   | `#c9e8cf`   | `#2b5537`     |
+| `jwDiffer.mergeDeletedBackground`            | Merge: deleted lines (gray)                                               | `#363737`   | `#ebebeb`   | `#3a3a3a`     |
+| `jwDiffer.mergeDeletedStrongBackground`      | Merge: a deleted block's gutters, result line numbers and ribbons         | `#363737`   | `#d6d6d6`   | `#555555`     |
+| `jwDiffer.mergeModifiedBackground`           | Merge: modified lines (blue)                                              | `#222930`   | `#edf3fd`   | `#1b2a3d`     |
+| `jwDiffer.mergeModifiedStrongBackground`     | Merge: a modified block's gutters, result line numbers, ribbons and words | `#2f3d50`   | `#c5d7f5`   | `#2e5788`     |
+| `jwDiffer.selectedChangeBackground`          | Editors, Gutter + text: lines the selected changes made, unchanged since  | `#3794ff1f` | `#0066bf14` | `#3794ff33`   |
+| `jwDiffer.selectedChangeBar`                 | Editors: bars and deletion wedges of those lines                          | `#3794ff`   | `#0066bf`   | `#3794ff`     |
+| `jwDiffer.selectedChangeOverviewRuler`       | Editors: ruler marks and Gutter + text deletion lines of those lines      | `#3794ffb3` | `#0066bfb3` | `#3794ff`     |
+| `jwDiffer.selectedChangeEditedBackground`    | Editors, Gutter + text: lines the selected changes made, edited since     | `#cca7001f` | `#bf88001a` | `#ffd70033`   |
+| `jwDiffer.selectedChangeEditedBar`           | Editors: bars and deletion wedges of the edited lines                     | `#cca700`   | `#bf8800`   | `#ffd700`     |
+| `jwDiffer.selectedChangeEditedOverviewRuler` | Editors: ruler marks and Gutter + text deletion lines of the edited lines | `#cca700b3` | `#bf8800b3` | `#ffd700`     |
 
 High contrast light themes use the light defaults.
-Values are hex colors (`#RRGGBB`).
-Use opaque colors: the gutters and line numbers stay in place while the code scrolls sideways beneath them, so a translucent value (`#RRGGBBAA`) lets that code show through and tints the line numbers twice.
+Values are hex colors (`#RRGGBB`, or `#RRGGBBAA` with an alpha channel).
+Use opaque colors for the two-way diff and merge view colors: the gutters and line numbers stay in place while the code scrolls sideways beneath them, so a translucent value (`#RRGGBBAA`) lets that code show through and tints the line numbers twice.
+Use translucent backgrounds for the selected change colors, because VS Code recommends translucent decoration backgrounds so that other editor decorations, such as find matches, stay visible.
 
 ```jsonc
 // settings.json

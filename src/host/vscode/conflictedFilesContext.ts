@@ -103,16 +103,28 @@ export class ConflictedFilesContext implements vscode.Disposable {
  * it, as the Explorer shows them there. Only membership is read, so the order does not matter.
  */
 async function withWorkspaceFolderAliases(files: readonly string[]): Promise<readonly string[]> {
-  const folders = (vscode.workspace.workspaceFolders ?? []).filter((folder) => folder.uri.scheme === "file");
-  const aliases = await Promise.all(folders.map((folder) => aliasesInFolder(folder.uri.fsPath, files)));
+  const folders = await symlinkedWorkspaceFolders();
+  const aliases = folders.map(({ folder, canonicalFolder }) => aliasesThroughFolder(folder, canonicalFolder, files));
   return [...new Set([...files, ...aliases.flat()])];
 }
 
-/** The paths through `folder` of the `files` inside its canonical location; none when that is `folder` itself. */
-async function aliasesInFolder(folder: string, files: readonly string[]): Promise<readonly string[]> {
-  // A folder that cannot be resolved, such as a deleted one, holds no conflicted files.
-  const canonicalFolder = await realpath(folder).catch(() => folder);
-  return canonicalFolder === folder ? [] : aliasesThroughFolder(folder, canonicalFolder, files);
+/** A local workspace folder opened by a path with a symbolic link in it, and its canonical location. */
+export interface SymlinkedFolder {
+  readonly folder: string;
+  readonly canonicalFolder: string;
+}
+
+/** The local workspace folders whose canonical location differs from the path they were opened by. */
+export async function symlinkedWorkspaceFolders(): Promise<readonly SymlinkedFolder[]> {
+  const folders = (vscode.workspace.workspaceFolders ?? []).filter((folder) => folder.uri.scheme === "file");
+  const resolved = await Promise.all(
+    folders.map(async ({ uri: { fsPath: folder } }) => {
+      // A folder that cannot be resolved, such as a deleted one, holds no files to find.
+      const canonicalFolder = await realpath(folder).catch(() => folder);
+      return { folder, canonicalFolder };
+    }),
+  );
+  return resolved.filter(({ folder, canonicalFolder }) => folder !== canonicalFolder);
 }
 
 /**

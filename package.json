@@ -77,6 +77,11 @@
         "title": "Refresh Git History",
         "category": "jw-differ",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "jwDiffer.cycleHighlightSelectedChanges",
+        "title": "Cycle Highlight of Selected Changes",
+        "category": "jw-differ"
       }
     ],
     "viewsContainers": {
@@ -195,6 +200,9 @@
         },
         {
           "command": "jwDiffer.refreshHistory"
+        },
+        {
+          "command": "jwDiffer.cycleHighlightSelectedChanges"
         }
       ]
     },
@@ -351,6 +359,60 @@
           "dark": "#2f3d50",
           "light": "#c5d7f5",
           "highContrast": "#2e5788"
+        }
+      },
+      {
+        "id": "jwDiffer.selectedChangeBackground",
+        "description": "Editor: lines changed by the commits selected in the history panel, as they still are.",
+        "defaults": {
+          "dark": "#3794ff1f",
+          "light": "#0066bf14",
+          "highContrast": "#3794ff33"
+        }
+      },
+      {
+        "id": "jwDiffer.selectedChangeBar",
+        "description": "Editor: the bar beside lines changed by the commits selected in the history panel, and the wedge where they removed lines, as they still are.",
+        "defaults": {
+          "dark": "#3794ff",
+          "light": "#0066bf",
+          "highContrast": "#3794ff"
+        }
+      },
+      {
+        "id": "jwDiffer.selectedChangeOverviewRuler",
+        "description": "Editor overview ruler: lines changed by the selected commits, and lines they removed, as they still are.",
+        "defaults": {
+          "dark": "#3794ffb3",
+          "light": "#0066bfb3",
+          "highContrast": "#3794ff"
+        }
+      },
+      {
+        "id": "jwDiffer.selectedChangeEditedBackground",
+        "description": "Editor: lines changed by the commits selected in the history panel and edited since.",
+        "defaults": {
+          "dark": "#cca7001f",
+          "light": "#bf88001a",
+          "highContrast": "#ffd70033"
+        }
+      },
+      {
+        "id": "jwDiffer.selectedChangeEditedBar",
+        "description": "Editor: the bar beside lines changed by the selected commits and edited since, and the wedge where their removals changed since.",
+        "defaults": {
+          "dark": "#cca700",
+          "light": "#bf8800",
+          "highContrast": "#ffd700"
+        }
+      },
+      {
+        "id": "jwDiffer.selectedChangeEditedOverviewRuler",
+        "description": "Editor overview ruler: lines changed by the selected commits and edited since.",
+        "defaults": {
+          "dark": "#cca700b3",
+          "light": "#bf8800b3",
+          "highContrast": "#ffd700"
         }
       }
     ]

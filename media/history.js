@@ -293,6 +293,7 @@
     "history-load-more": (button) => sendPresentation({ rowLimit: Number(button.dataset.rowLimit) }),
     "history-branch-local-only": toggleLocalBranchesOnly,
     "history-select-branch": () => post("selectBranch", {}),
+    "history-highlight-changes": () => post("cycleHighlight", {}),
   };
 
   document.addEventListener("click", (event) => {

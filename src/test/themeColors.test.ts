@@ -15,7 +15,11 @@ interface Manifest {
 const root = path.join(__dirname, "..", "..");
 const manifest = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")) as Manifest;
 const stylesheets = ["diff.css", "merge.css"].map((name) => fs.readFileSync(path.join(root, "media", name), "utf8"));
-const colors = manifest.contributes.colors;
+const highlighterSource = fs.readFileSync(path.join(root, "src", "host", "vscode", "selectedChangeHighlighter.ts"), "utf8");
+/** Colours of editor decorations, which the highlighter of selected changes names as theme colours. */
+const editorColors = manifest.contributes.colors.filter((color) => highlighterSource.includes(`"${color.id}"`));
+/** Colours of the webviews; every other contributed colour. */
+const colors = manifest.contributes.colors.filter((color) => !editorColors.includes(color));
 
 /** A webview sees colour `a.b` as `--vscode-a-b`; VS Code replaces only the first dot. */
 function cssVariable(colorId: string): string {
@@ -28,7 +32,7 @@ function declarations(css: string, pattern: RegExp): string[] {
 
 describe("themable change colours", () => {
   it("contributes ids the webview can expose as CSS variables", () => {
-    for (const color of colors) {
+    for (const color of manifest.contributes.colors) {
       expect(color.id).toMatch(/^jwDiffer\.[A-Za-z]+$/);
       expect(color.description).not.toBe("");
     }
@@ -56,6 +60,39 @@ describe("themable change colours", () => {
     expect(values.length).toBeGreaterThan(0);
     for (const value of values) {
       expect(value).toMatch(/^var\(--(vscode-jwDiffer|chg)-/);
+    }
+  });
+});
+
+describe("selected change colours", () => {
+  it("gives the editor highlights of selected changes a background, a bar and an overview ruler colour per kind", () => {
+    expect(editorColors.map((color) => color.id).sort()).toEqual([
+      "jwDiffer.selectedChangeBackground",
+      "jwDiffer.selectedChangeBar",
+      "jwDiffer.selectedChangeEditedBackground",
+      "jwDiffer.selectedChangeEditedBar",
+      "jwDiffer.selectedChangeEditedOverviewRuler",
+      "jwDiffer.selectedChangeOverviewRuler",
+    ]);
+  });
+
+  it("keeps each background faint, with a translucent alpha channel in every theme", () => {
+    const backgrounds = editorColors.filter((color) => color.id.endsWith("Background"));
+
+    for (const color of backgrounds) {
+      for (const value of Object.values(color.defaults)) {
+        expect(value).toMatch(/^#[\da-f]{6}[0-3][\da-f]$/);
+      }
+    }
+  });
+
+  it("keeps each bar opaque in every theme, so that it stands out beside the text", () => {
+    const bars = editorColors.filter((color) => color.id.endsWith("Bar"));
+
+    for (const color of bars) {
+      for (const value of Object.values(color.defaults)) {
+        expect(value).toMatch(/^#[\da-f]{6}$/);
+      }
     }
   });
 });

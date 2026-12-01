@@ -7,9 +7,10 @@ import { runHistoryGit } from "../git/historyGitCommand";
 import type { SpawnHistoryGit } from "../git/historyGitCommand";
 import { activate, deactivate } from "../host/vscode/extension";
 import type { HistoryDiffProvider } from "../host/vscode/historyDiffProvider";
+import { HIGHLIGHT_SELECTED_CHANGES_KEY } from "../host/vscode/selectedChangeHighlighter";
 import type { ComparisonFile, HistoryRepository, ReadyResult } from "../model/historyTypes";
 import { gitExecutableOnPath } from "./gitHistoryFixture";
-import { EventEmitter, resetVscodeMock, vscodeMock } from "./vscodeMock";
+import { EventEmitter, FakeMemento, resetVscodeMock, vscodeMock } from "./vscodeMock";
 
 interface ConfigurationProperty {
   readonly type?: string;
@@ -45,9 +46,14 @@ function extensionFolder(): string {
 
 const EXTENSION_PATH = extensionFolder();
 
-function activateExtension(): vscode.Disposable[] {
+function activateExtension(globalState = new FakeMemento()): vscode.Disposable[] {
   const subscriptions: vscode.Disposable[] = [];
-  const context = { subscriptions, extensionUri: vscode.Uri.file(EXTENSION_PATH), extensionPath: EXTENSION_PATH };
+  const context = {
+    subscriptions,
+    extensionUri: vscode.Uri.file(EXTENSION_PATH),
+    extensionPath: EXTENSION_PATH,
+    globalState,
+  };
   activate(context as unknown as vscode.ExtensionContext);
   return subscriptions;
 }
@@ -62,6 +68,7 @@ describe("extension activation", () => {
     expect([...vscodeMock.webviewViewProviders.keys()]).toEqual(["jwDiffer.history"]);
     expect([...vscodeMock.contentProviders.keys()].sort()).toEqual(["jw-differ-file-name", "jw-differ-history"]);
     expect([...vscodeMock.commands.keys()].sort()).toEqual([
+      "jwDiffer.cycleHighlightSelectedChanges",
       "jwDiffer.openHistory",
       "jwDiffer.openMergeView",
       "jwDiffer.openStagedChange",
@@ -84,6 +91,18 @@ describe("extension activation", () => {
     expect(openingCommands).toEqual(["jwDiffer.openHistory", "jwDiffer.history.focus"]);
   });
 
+  it("cycles the highlights of selected changes and remembers the mode for the next session", async () => {
+    // Arrange
+    const globalState = new FakeMemento();
+    activateExtension(globalState);
+
+    // Act
+    await vscode.commands.executeCommand("jwDiffer.cycleHighlightSelectedChanges");
+
+    // Assert
+    expect(globalState.get(HIGHLIGHT_SELECTED_CHANGES_KEY)).toBe("gutter");
+  });
+
   it("removes every registration and owned UI item on deactivation and disposal", async () => {
     const subscriptions = activateExtension();
 
@@ -96,6 +115,7 @@ describe("extension activation", () => {
     expect(vscodeMock.contentProviders.size).toBe(0);
     expect(vscodeMock.outputChannels.every((channel) => channel.isDisposed)).toBe(true);
     expect(vscodeMock.statusBarItems.every((item) => item.isDisposed)).toBe(true);
+    expect(vscodeMock.decorationTypes.every((type) => type.isDisposed)).toBe(true);
   });
 
   it("starts the Git VS Code's Git extension found while active, and Git on PATH once disposed", async () => {

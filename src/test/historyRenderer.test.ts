@@ -68,6 +68,7 @@ function makeContext(overrides: Partial<HistoryRenderContext> = {}): HistoryRend
     wireRevision: 7,
     openedFile: null,
     selectBranch: { isEnabled: true, title: "Select every commit on feature that is not on main" },
+    highlightMode: "off",
     ...overrides,
   };
 }
@@ -331,6 +332,18 @@ describe("HtmlHistoryRenderer", () => {
       expect(changed.update.regions["history-select-branch"]).toContain(" disabled>");
     });
 
+    it("sends the highlight mode button again only when the mode changes", () => {
+      const renderer = new HtmlHistoryRenderer();
+      const context = makeContext();
+      const { page } = renderer.render(makeState(), context);
+
+      const unchanged = renderer.update(makeState(), { ...context, wireRevision: 8 }, page);
+      const changed = renderer.update(makeState(), { ...context, wireRevision: 9, highlightMode: "gutter" }, unchanged.page);
+
+      expect(unchanged.update.regions).not.toHaveProperty("history-highlight-changes");
+      expect(changed.update.regions["history-highlight-changes"]).toContain('aria-pressed="mixed"');
+    });
+
     it("sends a change of the file the diff panel shows as state alone", () => {
       const renderer = new HtmlHistoryRenderer();
       const listed: ComparisonFile = { id: "f-open", status: "added", base: null, result: { path: "a.txt", blob: oid(10), mode: "100644" }, contentKind: "text" };
@@ -566,7 +579,7 @@ describe("HtmlHistoryRenderer", () => {
     const html = render({ selectedOids: [MERGE] });
 
     expect(html).toContain('role="grid" aria-label="Commits" aria-multiselectable="true"');
-    for (const id of ["history-repository", "history-search", "history-branch-input", "history-branch-list", "history-branch-local-only", "history-select-branch", "history-base-input"]) {
+    for (const id of ["history-repository", "history-search", "history-branch-input", "history-branch-list", "history-branch-local-only", "history-select-branch", "history-highlight-changes", "history-base-input"]) {
       expect(html).toMatch(new RegExp(`id="${id}"[^>]*aria-label="[^"]+"`));
     }
     expect(html).toContain('role="combobox"');
@@ -591,6 +604,27 @@ describe("HtmlHistoryRenderer", () => {
 
     expect(enabled).toContain('<button id="history-select-branch" class="icon-button" title="Select every commit on feature that is not on main" aria-label="Select branch commits"><svg ');
     expect(disabled).toContain('<button id="history-select-branch" class="icon-button" title="&lt;main&gt; has no upstream &amp; so on" aria-label="Select branch commits" disabled><svg ');
+  });
+
+  it("renders the highlight mode as a released, half pressed or pressed icon button whose tooltip names the mode and the next", () => {
+    const off = render();
+    const gutter = render({}, { highlightMode: "gutter" });
+    const gutterAndText = render({}, { highlightMode: "gutterAndText" });
+
+    const name = "Highlight the lines the selected changes made in open editors";
+    const button = (title: string, pressed: string) =>
+      `<button id="history-highlight-changes" class="option-toggle" title="${title}" aria-label="${name}" aria-pressed="${pressed}"><svg `;
+    expect(off).toContain(button("Highlight selected changes: Off. Click to mark the changed lines in the editor gutter", "false"));
+    expect(gutter).toContain(button("Highlight selected changes: Gutter. Click to also highlight the text of the changed lines", "mixed"));
+    expect(gutterAndText).toContain(button("Highlight selected changes: Gutter + text. Click to turn off", "true"));
+  });
+
+  it("draws the highlight mode button's icon differently in each mode", () => {
+    const icons = (["off", "gutter", "gutterAndText"] as const).map((highlightMode) =>
+      /<button id="history-highlight-changes"[^>]*>(<svg .*?<\/svg>)/.exec(render({}, { highlightMode }))![1]
+    );
+
+    expect(new Set(icons).size).toBe(3);
   });
 
   it("reports an empty repository and a load error", () => {

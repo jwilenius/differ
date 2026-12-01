@@ -24,6 +24,7 @@ import {
   workingChangeLabel,
 } from "../../model/historyWorkingChanges";
 import type { WorkingChangeId, WorkingChangeSummary } from "../../model/historyWorkingChanges";
+import type { HighlightMode } from "../../model/selectedChangeMarks";
 import { escapeHtml, type WebviewAssets } from "./webviewMarkup";
 
 /** Rows rendered initially and added by each Load more. */
@@ -70,6 +71,8 @@ export interface HistoryPageContext {
   /** The file jw-differ's diff panel shows, of whichever comparison it was opened from. */
   readonly openedFile: OpenedFile | null;
   readonly selectBranch: SelectBranchButton;
+  /** How open editors highlight the lines the selection changed. */
+  readonly highlightMode: HighlightMode;
 }
 
 /** A page context plus what only a whole document needs. */
@@ -191,6 +194,31 @@ const PIN_TITLE = "Pin the base to the commit, branch or tag typed in the box (E
 const SELECT_BRANCH_ICON = `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="4.5" r="1.5"/><path d="M4.5 5v6M11.5 6c0 3.5-7 2-7 5"/></g></svg>`;
 /** A circular arrow: a three-quarter ring ending in an arrowhead at its top, in the button's text colour. */
 const REFRESH_ICON = `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M13.5 8.5A5 5 0 1 1 8.5 3.5" fill="none" stroke="currentColor"/><path d="M8 1v5l2.5-2.5z" fill="currentColor"/></svg>`;
+const HIGHLIGHT_TITLE = "Highlight the lines the selected changes made in open editors";
+interface HighlightModeLook {
+  readonly title: string;
+  /** The button's `aria-pressed` state. */
+  readonly pressed: "false" | "mixed" | "true";
+  readonly marks: string;
+}
+/** Each mode's look: lines of text with the middle one outlined, then with a gutter bar beside it, then also filled. */
+const HIGHLIGHT_MODES: Readonly<Record<HighlightMode, HighlightModeLook>> = {
+  off: {
+    title: "Highlight selected changes: Off. Click to mark the changed lines in the editor gutter",
+    pressed: "false",
+    marks: `<rect x="5.5" y="6.5" width="9" height="3" rx="1" fill="none" stroke="currentColor" opacity="0.6"/>`,
+  },
+  gutter: {
+    title: "Highlight selected changes: Gutter. Click to also highlight the text of the changed lines",
+    pressed: "mixed",
+    marks: `<rect x="1" y="5" width="2" height="6" fill="currentColor"/><rect x="5.5" y="6.5" width="9" height="3" rx="1" fill="none" stroke="currentColor" opacity="0.6"/>`,
+  },
+  gutterAndText: {
+    title: "Highlight selected changes: Gutter + text. Click to turn off",
+    pressed: "true",
+    marks: `<rect x="1" y="5" width="2" height="6" fill="currentColor"/><rect x="5" y="6" width="10" height="4" rx="1" fill="currentColor" opacity="0.6"/>`,
+  },
+};
 /** A funnel, in the toggle's text colour. */
 const FILTER_ICON = `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2 3h12l-4.5 5.5V13l-3 1.5v-6z" fill="none" stroke="currentColor" stroke-linejoin="round"/></svg>`;
 
@@ -239,7 +267,7 @@ const FILE_STATUS_LABELS: Readonly<Record<FileStatus, { readonly letter: string;
  * element ID (see `HistoryUpdate`), sending rows only when they change.
  *
  * Client contract: controls `#history-repository` (select, root IDs),
- * `#history-choose-repository`, `#history-refresh`, `#history-search`,
+ * `#history-choose-repository`, `#history-refresh`, `#history-highlight-changes`, `#history-search`,
  * `#history-branch` (select, `CHECKED_OUT_BRANCH`, branch ref or `""` = all), `#history-branch-local-only`,
  * `#history-select-branch`,
  * `#history-base-automatic`, `#history-base-input` + `#history-base-pin`, `#history-clear-selection`,
@@ -421,6 +449,7 @@ type RegionId =
   | "history-repository"
   | "history-branch"
   | "history-select-branch"
+  | "history-highlight-changes"
   | "history-base-automatic"
   | "history-base-input"
   | "history-base-current"
@@ -438,6 +467,7 @@ function renderRegions(view: HistoryView, rows: HistoryRowSet, branchFilter: str
     "history-repository": renderRepositorySelect(view.context),
     "history-branch": branchFilter,
     "history-select-branch": renderSelectBranch(view.context.selectBranch),
+    "history-highlight-changes": renderHighlightToggle(view.context.highlightMode),
     ...renderBaseControls(view),
     "history-selection": renderSelectionSummary(view),
     "history-status": renderStatus(view),
@@ -458,7 +488,7 @@ function renderRegions(view: HistoryView, rows: HistoryRowSet, branchFilter: str
  */
 function renderToolbar(presentation: HistoryPresentation, regions: Regions): string {
   return `<header class="history-toolbar" role="toolbar" aria-label="History controls">
-<span class="toolbar-group">${regions["history-repository"]}<button id="history-choose-repository" class="tool" title="Open another repository folder">Open…</button><button id="history-refresh" class="icon-button toolbar-action" title="Reload history" aria-label="Refresh history">${REFRESH_ICON}</button></span>
+<span class="toolbar-group">${regions["history-repository"]}<button id="history-choose-repository" class="tool" title="Open another repository folder">Open…</button><button id="history-refresh" class="icon-button toolbar-action" title="Reload history" aria-label="Refresh history">${REFRESH_ICON}</button>${regions["history-highlight-changes"]}</span>
 <input id="history-search" class="search" type="search" placeholder="Search subject or hash" aria-label="Search commits by subject or hash" title="${SEARCH_TITLE}" value="${escapeHtml(presentation.search)}">
 <span class="toolbar-group"><span class="branch-filter"><input id="history-branch-input" class="branch-input" type="text" role="combobox" aria-label="Branch filter" title="${BRANCH_INPUT_TITLE}" aria-autocomplete="list" aria-expanded="false" aria-controls="history-branch-list" autocomplete="off" spellcheck="false"><ul id="history-branch-list" class="branch-list" role="listbox" aria-label="Branches" hidden></ul>${regions["history-branch"]}</span><button id="history-branch-local-only" class="option-toggle" title="Show local branches only" aria-label="Show local branches only" aria-pressed="false">${FILTER_ICON}</button>${regions["history-select-branch"]}</span>
 <span class="toolbar-group base-control" role="group" aria-label="Comparison base">
@@ -470,6 +500,16 @@ ${regions["history-base-current"]}
 </span>
 ${regions["history-selection"]}
 </header>`;
+}
+
+/**
+ * The tooltip names the mode and what a click does next; the accessible name stays, and `aria-pressed` tells the mode:
+ * half pressed for the gutter alone.
+ */
+function renderHighlightToggle(mode: HighlightMode): string {
+  const { title, pressed, marks } = HIGHLIGHT_MODES[mode];
+  const icon = `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M5 3.5h10M5 12.5h10" fill="none" stroke="currentColor"/>${marks}</svg>`;
+  return `<button id="history-highlight-changes" class="option-toggle" title="${title}" aria-label="${HIGHLIGHT_TITLE}" aria-pressed="${pressed}">${icon}</button>`;
 }
 
 function renderSelectBranch(button: SelectBranchButton): string {

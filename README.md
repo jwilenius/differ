@@ -49,15 +49,17 @@ _The jw-differ history button in the Explorer's folder header (left) and Source 
 - The header buttons open the bottom panel and leave the side bar alone: it keeps showing the Explorer or Source Control.
   jw-differ adds no Activity Bar icon.
   Like other buttons in a section header (the Explorer's folder, or Source Control's **Changes** on newer VS Code), they show while the pointer is over the side bar unless `workbench.view.alwaysShowHeaderActions` is on.
-- The repository picker lists the repositories of the active editor and the workspace folders, and every repository found in a workspace folder or up to two levels below it.
-  The scan reads only directory entries, counts a directory as a repository when it holds a `.git` directory, file or link, and skips `node_modules`, dot directories and symbolic links.
+- The repository picker lists the repositories of the active editor and the workspace folders, and every repository found in a workspace folder or up to `jwDiffer.repositoryScanDepth` levels below it.
+  The default depth is 2.
+  The scan reads only directory entries, counts a directory as a repository when it holds a `.git` directory, file or link, and skips dot directories, symbolic links and folders named in `jwDiffer.repositoryScanExclude`.
+  That setting lists `node_modules` by default.
   Repositories below a workspace folder show their path relative to it, prefixed with the folder's name in a multi-root workspace, where a repository at the folder itself shows just that name.
   The list is sorted alphabetically.
   If two repositories found by the scan would get the same label, as when two workspace folders share a name, their labels start with parent folder names until they differ, such as `work/app/api` and `home/app/api`.
   Hover over an entry to see its full path.
   If the active editor or a workspace folder is inside a repository, jw-differ opens that repository.
   Otherwise the picker shows **Choose…**, and jw-differ loads no history until you pick a repository.
-  The list updates when workspace folders change and on refresh, and **Open…** adds any local repository folder.
+  The list updates when workspace folders or either scan setting change and on refresh, and **Open…** adds any local repository folder.
   Each repository keeps its own selection and base for the session.
 - The status bar shows `<repository>: N selected · base …`, with the repository named as in the picker, and reopens the panel when it is hidden.
   Hiding and reopening the panel keeps the selection, base and filters.
@@ -335,11 +337,13 @@ Scrolling is synchronized across the three panes, aligned on the blocks.
 
 ## Settings
 
-| Setting                          | Default    | Effect                                                                                                                                                     |
-| -------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `jwDiffer.historyDiffViewer`     | `intellij` | Viewer for text files opened from the Git History panel: `intellij` is jw-differ's [diff view](#the-diff-view), `native` is VS Code's built-in diff editor |
-| `jwDiffer.historyMaxCommits`     | `20000`    | Most commits the Git History panel loads, minimum 100; see [Selecting commits](#selecting-commits)                                                         |
-| `jwDiffer.wordLevelHighlighting` | `true`     | Highlights the changed words inside modified lines, in the two-way diff and the merge view; applies to views drawn after the change                        |
+| Setting                          | Default            | Effect                                                                                                                                                       |
+| -------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `jwDiffer.historyDiffViewer`     | `intellij`         | Viewer for text files opened from the Git History panel: `intellij` is jw-differ's [diff view](#the-diff-view), `native` is VS Code's built-in diff editor   |
+| `jwDiffer.historyMaxCommits`     | `20000`            | Most commits the Git History panel loads, minimum 100; see [Selecting commits](#selecting-commits)                                                           |
+| `jwDiffer.repositoryScanDepth`   | `2`                | Folder levels below each workspace folder that the repository picker searches, from 0 to 5, where 0 searches only the workspace folder itself                |
+| `jwDiffer.repositoryScanExclude` | `["node_modules"]` | Folder names, matched exactly at any depth, that the repository picker's search skips, in addition to the dot directories and symbolic links it always skips |
+| `jwDiffer.wordLevelHighlighting` | `true`             | Highlights the changed words inside modified lines, in the two-way diff and the merge view; applies to views drawn after the change                          |
 
 Change colors are theme colors, not settings: see [Customizing colors](#customizing-colors).
 

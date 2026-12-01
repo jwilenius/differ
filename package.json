@@ -224,6 +224,23 @@
           "default": 20000,
           "minimum": 100,
           "description": "The most commits the Git History panel loads; it shows the newest ones across the listed branches and tags and notes when older history is left out. Larger values make loading and searching slower and use more of the extension host's memory."
+        },
+        "jwDiffer.repositoryScanDepth": {
+          "type": "integer",
+          "default": 2,
+          "minimum": 0,
+          "maximum": 5,
+          "description": "How many folder levels below each workspace folder the Git History repository picker searches for repositories. 0 searches only the workspace folder itself."
+        },
+        "jwDiffer.repositoryScanExclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "node_modules"
+          ],
+          "description": "Folder names the Git History repository picker's search never enters, at any depth. Each entry matches a folder name exactly. The search always skips folders whose name starts with a dot and symbolic links to folders."
         }
       }
     },

@@ -1,6 +1,7 @@
 # jw-differ development
 
-Building, testing, architecture, releases and publishing. User documentation: [README.md](README.md).
+Building, testing, architecture, releases and publishing.
+User documentation: [README.md](README.md).
 
 ## Build and test
 
@@ -17,23 +18,18 @@ npm run check:deps      # release gate: audit shipped deps (high+), warn of dev-
 npm run check:deps:all  # strict: audit all deps (high+), OSV malware
 ```
 
-The release gate splits the audit by dependency group. `dependencies` are bundled into the VSIX, so a high or critical
-advisory in them blocks (`npm audit --omit=dev`). `devDependencies` are not shipped, so their high or critical
-advisories only print as `::warning::` annotations (`scripts/warn-dev-advisories.mjs`); a failure of `npm audit`
-itself, such as a registry error, still fails. Dev tools run in CI next to the publish credentials, so the OSV malware
-check and registry signature check cover every locked package, dev included, and always block.
+The release gate splits the audit by dependency group.
+`dependencies` are bundled into the VSIX, so a high or critical advisory in them blocks (`npm audit --omit=dev`).
+`devDependencies` are not shipped, so their high or critical advisories only print as `::warning::` annotations (`scripts/warn-dev-advisories.mjs`); a failure of `npm audit` itself, such as a registry error, still fails.
+Dev tools run in CI next to the publish credentials, so the OSV malware check and registry signature check cover every locked package, dev included, and always block.
 
-Tests run Git with only `src/test/fixtures/gitconfig` and no inherited `GIT_*` variables
-(`src/test/gitTestEnvironment.ts`), so machine or user Git configuration cannot change results.
+Tests run Git with only `src/test/fixtures/gitconfig` and no inherited `GIT_*` variables (`src/test/gitTestEnvironment.ts`), so machine or user Git configuration cannot change results.
 
-The [Dependency check](https://github.com/jwilenius/differ/actions/workflows/dependency-check.yml) workflow runs
-`check:deps:all` and the registry signature check every Monday at 06:23 UTC, and on demand, because packages are often
-reported malicious only days after release. GitHub sends failure notifications to the user who created the workflow or
-last changed its schedule. In a public repository GitHub disables the schedule after 60 days without repository
-activity; re-enable it on the workflow's page.
+The [Dependency check](https://github.com/jwilenius/differ/actions/workflows/dependency-check.yml) workflow runs `check:deps:all` and the registry signature check every Monday at 06:23 UTC, and on demand, because packages are often reported malicious only days after release.
+GitHub sends failure notifications to the user who created the workflow or last changed its schedule.
+In a public repository GitHub disables the schedule after 60 days without repository activity; re-enable it on the workflow's page.
 
-Press `F5` in VS Code to launch an Extension Development Host, then open `samples/conflicted.ts` and run
-**jw-differ: Open Three-Way Merge View**.
+Press `F5` in VS Code to launch an Extension Development Host, then open `samples/conflicted.ts` and run **jw-differ: Open Three-Way Merge View**.
 
 > The `.vscode/` path in this checkout is a device node, not a directory, so no `launch.json` could be written. If `F5`
 > offers no "Run Extension" configuration, add one with `type: extensionHost` and
@@ -41,8 +37,8 @@ Press `F5` in VS Code to launch an Extension Development Host, then open `sample
 
 ## Architecture
 
-The merge and history logic know nothing about VS Code or HTML, so a second front end (a TUI) only has to supply a
-renderer. `src/test/layering.test.ts` asserts these boundaries rather than trusting them.
+The merge and history logic know nothing about VS Code or HTML, so a second front end (a TUI) only has to supply a renderer.
+`src/test/layering.test.ts` asserts these boundaries rather than trusting them.
 
 ```
 src/core/    line and word diff, conflict-marker detection     (pure, no I/O)
@@ -115,27 +111,19 @@ src/host/    VS Code wiring: webview panels, commands, message validation
 | `media/grammars/`                         | Fallback grammars: VS Code's grammar-only built-ins + manifest   |
 | `media/themes/`                           | Fallback color themes: VS Code's `theme-defaults` themes         |
 
-`media/*.js` is plain browser script, not bundled: each loads by its own `<script nonce>` tag under the webview CSP, and
-tests run it in a `vm` context with a fake DOM (`src/test/historyClientFixture.ts`). The history page loads
-`fuzzyMatch.js`, `branchFilter.js`, `history.js`, in that order. The history toolbar is static; host
-`update` messages replace marked regions by id. The branch filter is a combobox (`#history-branch-input` +
-`#history-branch-list`, both static) over the hidden `<select id="history-branch">` region, which carries the options
-(value, label, `data-kind` `localBranch`/`remoteBranch`/`head`); a region patch re-parses the options and refilters an
-open list, keeping its typed text, active option and focus. Closed, the input's value is the chosen branch's label
-(announced like a select's value); opening clears it for the query (placeholder keeps the label), typing into the closed
-input starts the query with the inserted text only (`InputEvent.data`; IME text on `compositionend`), and closing
-restores the label. Options render 100 at a time as the list scrolls. The
-static `#history-branch-local-only` toggle (`aria-pressed`) drops `remoteBranch` options from the list on the client
-only, with no host message; its state lives in the webview view state (`setState`), kept across updates, repository
-switches and a recreated document. `branchFilter.js` exposes one global, `createBranchFilter({ input, list,
-isLocalBranchesOnly, onPick })` → `{ refresh(select) }`; `history.js` owns the toggle, its persistence and the
-presentation message, and calls `refresh` at load and after every update. Tests:
+`media/*.js` is plain browser script, not bundled: each loads by its own `<script nonce>` tag under the webview CSP, and tests run it in a `vm` context with a fake DOM (`src/test/historyClientFixture.ts`).
+The history page loads `fuzzyMatch.js`, `branchFilter.js`, `history.js`, in that order.
+The history toolbar is static; host `update` messages replace marked regions by id.
+The branch filter is a combobox (`#history-branch-input` + `#history-branch-list`, both static) over the hidden `<select id="history-branch">` region, which carries the options (value, label, `data-kind` `localBranch`/`remoteBranch`/`head`); a region patch re-parses the options and refilters an open list, keeping its typed text, active option and focus.
+Closed, the input's value is the chosen branch's label (announced like a select's value); opening clears it for the query (placeholder keeps the label), typing into the closed input starts the query with the inserted text only (`InputEvent.data`; IME text on `compositionend`), and closing restores the label.
+Options render 100 at a time as the list scrolls.
+The static `#history-branch-local-only` toggle (`aria-pressed`) drops `remoteBranch` options from the list on the client only, with no host message; its state lives in the webview view state (`setState`), kept across updates, repository switches and a recreated document.
+`branchFilter.js` exposes one global, `createBranchFilter({ input, list, isLocalBranchesOnly, onPick })` → `{ refresh(select) }`; `history.js` owns the toggle, its persistence and the presentation message, and calls `refresh` at load and after every update.
+Tests:
 `src/test/historyBranchFilterClient.test.ts`.
-`fuzzyMatch.js` (after [fzy](https://github.com/jhawthorn/fzy/blob/master/ALGORITHM.md), MIT) decides a match in one greedy pass per branch and
-picks the letters to mark (word starts, camelCase, runs) only for rendered options. It exposes one frozen global,
-`fuzzyMatch` → `{ foldForMatch, isFuzzyMatch, fuzzyMatchRanges }`, which `branchFilter.js` reads at call time. Both
-passes compare the same per-character lower-cased code points (`İ` folds to two, `Σ` always to `σ`), so a branch is
-listed exactly when its marks can be found.
+`fuzzyMatch.js` (after [fzy](https://github.com/jhawthorn/fzy/blob/master/ALGORITHM.md), MIT) decides a match in one greedy pass per branch and picks the letters to mark (word starts, camelCase, runs) only for rendered options.
+It exposes one frozen global, `fuzzyMatch` → `{ foldForMatch, isFuzzyMatch, fuzzyMatchRanges }`, which `branchFilter.js` reads at call time.
+Both passes compare the same per-character lower-cased code points (`İ` folds to two, `Σ` always to `σ`), so a branch is listed exactly when its marks can be found.
 
 Working changes are the pseudo-commits `working:staged` and `working:unstaged`; they share selection lists with commit OIDs and always replay after the selected commits.
 Their trees are built in the source working tree (so attributes and clean filters apply) with `GIT_INDEX_FILE` set to a copy of the index in the private replay directory, `GIT_OBJECT_DIRECTORY` set to the private object directory, `GIT_OPTIONAL_LOCKS=0`, and `-c core.fsmonitor=false -c core.useBuiltinFSMonitor=false -c core.splitIndex=false -c index.sparse=false -c core.hooksPath=<missing private directory>`, so writing the index copy runs no `post-index-change` hook.
@@ -149,38 +137,25 @@ The `core/`, `model/` and `render/` layers have no `vscode` import and are unit-
 
 ### Updating bundled VS Code defaults
 
-Copies of VS Code's built-in themes and grammar-only extensions, which a remote extension host cannot see (VS Code runs
-them in the local window). Themes stand in for any theme that is not installed, grammars only in a remote window, for
-languages and scopes no installed extension contributes; installed contributions win.
-Source: VS Code 1.146.0 (tag `1.146.0`, commit `69047191fc427f2f92828279aae1d90d8eeda7ab`). Update
-both folders from one version, together with the version, commit and notices in `ThirdPartyNotices.txt`.
+Copies of VS Code's built-in themes and grammar-only extensions, which a remote extension host cannot see (VS Code runs them in the local window).
+Themes stand in for any theme that is not installed, grammars only in a remote window, for languages and scopes no installed extension contributes; installed contributions win.
+Source: VS Code 1.146.0 (tag `1.146.0`, commit `69047191fc427f2f92828279aae1d90d8eeda7ab`).
+Update both folders from one version, together with the version, commit and notices in `ThirdPartyNotices.txt`.
 
-- `media/themes/`: `extensions/theme-defaults/themes/*.json` from the source tag, unmodified. `DEFAULT_THEMES` in
-  `src/host/vscode/syntaxHighlighting.ts` lists each file with its settings id and `uiTheme` from
-  `theme-defaults/package.json`: keep it in sync with the folder, and keep every `PREFERRED_THEMES` default id
-  (directly or via `RENAMED_THEME_IDS`) among them.
-- `media/grammars/`: grammars of the built-in extensions without code (no `main`/`browser` in `package.json`), copied
-  from the release build's `resources/app/extensions` (minified as shipped). Extensions with a non-permissive upstream
-  licence are left out. `grammars.json` lists their `contributes.grammars` entries as
-  `{ scopeName, path, language?, injectTo? }`, `path` relative to `media/grammars/`.
-- Extraction: `~/projects/ai-config/tmp/script-library/extract-vscode-builtin-grammars.py` (run with `python3 -I`;
-  inputs: the build's extensions folder, each extension's `cgmanifest.json` from the source tag, VS Code's
-  `ThirdPartyNotices.txt`) writes `media/grammars/`, `grammars.json` and the per-component licence notices.
+- `media/themes/`: `extensions/theme-defaults/themes/*.json` from the source tag, unmodified.
+  `DEFAULT_THEMES` in `src/host/vscode/syntaxHighlighting.ts` lists each file with its settings id and `uiTheme` from `theme-defaults/package.json`: keep it in sync with the folder, and keep every `PREFERRED_THEMES` default id (directly or via `RENAMED_THEME_IDS`) among them.
+- `media/grammars/`: grammars of the built-in extensions without code (no `main`/`browser` in `package.json`), copied from the release build's `resources/app/extensions` (minified as shipped).
+  Extensions with a non-permissive upstream licence are left out.
+  `grammars.json` lists their `contributes.grammars` entries as `{ scopeName, path, language?, injectTo? }`, `path` relative to `media/grammars/`.
+- Extraction: `~/projects/ai-config/tmp/script-library/extract-vscode-builtin-grammars.py` (run with `python3 -I`; inputs: the build's extensions folder, each extension's `cgmanifest.json` from the source tag, VS Code's `ThirdPartyNotices.txt`) writes `media/grammars/`, `grammars.json` and the per-component licence notices.
 
 ## Release
 
-Releases are automatic. Every push to `main` runs
-[Build and release VS Code installer](https://github.com/jwilenius/differ/actions/workflows/build-vsix.yml): lockfile
-malware and high-severity advisory checks (`check:deps`; dev-tool advisories only warn), locked install without install
-scripts, registry signatures, install scripts, typecheck, tests. A missing-key signature error is retried once, with a
-fresh npm cache, against
-`registry.npmjs.com` (`scripts/check-signatures.sh`): registry.npmjs.org CDN edges can serve stale attestation
-documents, and the `.com` alias of the same registry is not CDN-cached. A failed signature check also logs registry
-keys, the failing package's attestations and npm's cached Sigstore TUF keys, and uploads npm's debug logs as artifact
-**npm-signature-check-logs**. When all
-pass, `scripts/next-release-version.mjs` reads the
-[Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/) messages since the last release and picks the
-bump; the highest bump wins:
+Releases are automatic.
+Every push to `main` runs [Build and release VS Code installer](https://github.com/jwilenius/differ/actions/workflows/build-vsix.yml): lockfile malware and high-severity advisory checks (`check:deps`; dev-tool advisories only warn), locked install without install scripts, registry signatures, install scripts, typecheck, tests.
+A missing-key signature error is retried once, with a fresh npm cache, against `registry.npmjs.com` (`scripts/check-signatures.sh`): registry.npmjs.org CDN edges can serve stale attestation documents, and the `.com` alias of the same registry is not CDN-cached.
+A failed signature check also logs registry keys, the failing package's attestations and npm's cached Sigstore TUF keys, and uploads npm's debug logs as artifact **npm-signature-check-logs**.
+When all pass, `scripts/next-release-version.mjs` reads the [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/) messages since the last release and picks the bump; the highest bump wins:
 
 | Commits since the last release                                                                   | Release                                      |
 | ------------------------------------------------------------------------------------------------ | -------------------------------------------- |
@@ -189,31 +164,28 @@ bump; the highest bump wins:
 | `fix:` / `fix(scope):`                                                                           | patch                                        |
 | only `docs`, `test`, `chore`, `style`, `refactor`, `perf`, `ci`, `build` or non-conforming       | none: the run builds a development installer |
 
-- Types are case-insensitive (`Feat:`); the footer must be upper case at the start of a line after the header. Only
-  the header sets the type: a squashed body listing `feat:` lines does not. A non-conforming header (`Add search`,
-  `Merge branch 'x'`, `Revert "..."`) never releases, even with a breaking footer. Merged branches' commits count.
-- Last release: the highest `vX.Y.Z` tag reachable from the pushed commit. Without one, the `package.json` version
-  counts as the last release and the whole history is scanned, so the first release is one bump over that version.
+- Types are case-insensitive (`Feat:`); the footer must be upper case at the start of a line after the header.
+  Only the header sets the type: a squashed body listing `feat:` lines does not.
+  A non-conforming header (`Add search`, `Merge branch 'x'`, `Revert "..."`) never releases, even with a breaking footer.
+  Merged branches' commits count.
+- Last release: the highest `vX.Y.Z` tag reachable from the pushed commit.
+  Without one, the `package.json` version counts as the last release and the whole history is scanned, so the first release is one bump over that version.
   With a tag, `package.json` must hold its version, or the run fails: never edit the version by hand.
-- Dry run: `node scripts/next-release-version.mjs` prints the next version (or nothing) on stdout, the reason on
-  stderr.
-- A release run sets the version in `package.json` and `package-lock.json`, packages `jw-differ-X.Y.Z.vsix`, commits
-  `chore: release vX.Y.Z` as `github-actions[bot]`, creates annotated tag `vX.Y.Z`, pushes both atomically
-  (`--atomic`), then publishes a GitHub Release with the installer and generated notes. Only the tag and publish jobs
-  can write to the repository; they run no dependency code. The version is decided before any dependency code runs.
+- Dry run: `node scripts/next-release-version.mjs` prints the next version (or nothing) on stdout, the reason on stderr.
+- A release run sets the version in `package.json` and `package-lock.json`, packages `jw-differ-X.Y.Z.vsix`, commits `chore: release vX.Y.Z` as `github-actions[bot]`, creates annotated tag `vX.Y.Z`, pushes both atomically (`--atomic`), then publishes a GitHub Release with the installer and generated notes.
+  Only the tag and publish jobs can write to the repository; they run no dependency code.
+  The version is decided before any dependency code runs.
 - **Pull after a release:** CI commits to `main`, so `git pull` (`--rebase` with local commits) before pushing again.
-- The release commit and tag start no run: pushes made with `GITHUB_TOKEN` trigger no workflow, and `chore:` never
-  releases.
-- Runs on `main` queue and never overlap; a release in progress is never cancelled; a newer push replaces a run still
-  waiting. If `main` moves during a run, the atomic push fails without changing either remote ref and the run fails;
-  the run for the newer push releases the same commits. If that push skipped CI, no run retries: use **Run workflow**.
-- Skip a run: `[skip ci]` in the pushed head commit's message (no checks, no installer); its commits still count toward
-  the next release, which waits for the next run. Retry: **Run workflow** on `main` decides again from the current
-  `main`; on another branch it only builds a development installer. If only the **publish** job failed, **Re-run
-  failed jobs** publishes the existing tag. A release cannot be forced without a `feat`, `fix` or breaking commit.
-- Repository settings: `github-actions[bot]` must be able to push to `main` and create `v*` tags. Branch protection or
-  rulesets that require pull requests, status checks or signed commits on `main`, or that restrict `v*` tags, reject
-  the push unless GitHub Actions may bypass them.
+- The release commit and tag start no run: pushes made with `GITHUB_TOKEN` trigger no workflow, and `chore:` never releases.
+- Runs on `main` queue and never overlap; a release in progress is never cancelled; a newer push replaces a run still waiting.
+  If `main` moves during a run, the atomic push fails without changing either remote ref and the run fails; the run for the newer push releases the same commits.
+  If that push skipped CI, no run retries: use **Run workflow**.
+- Skip a run: `[skip ci]` in the pushed head commit's message (no checks, no installer); its commits still count toward the next release, which waits for the next run.
+  Retry: **Run workflow** on `main` decides again from the current `main`; on another branch it only builds a development installer.
+  If only the **publish** job failed, **Re-run failed jobs** publishes the existing tag.
+  A release cannot be forced without a `feat`, `fix` or breaking commit.
+- Repository settings: `github-actions[bot]` must be able to push to `main` and create `v*` tags.
+  Branch protection or rulesets that require pull requests, status checks or signed commits on `main`, or that restrict `v*` tags, reject the push unless GitHub Actions may bypass them.
 
 ### Marketplace publishing
 
@@ -227,40 +199,31 @@ Manual promotion of an existing GitHub Release; nothing is rebuilt.
     Nothing to push or pending → takes the highest `vX.Y.Z` tag reachable from `HEAD` (later commits allowed): not promoted → promotes; `vscode-vX.Y.Z` already pushed → watches its run, or says nothing to do once it succeeded.
     No release tag → nothing to do (exit 0).
     A failed or unwatchable run (e.g. `gh` with a fine-grained token) prints its URL and exits 1; a build run that does not appear within 2 minutes (e.g. `[skip ci]`) exits 1.
-- Promote: `scripts/publish-marketplace.sh X.Y.Z` (or `vX.Y.Z`; needs `gh`, authenticated). It fetches tags, then
-  checks: release tag `vX.Y.Z` on `origin`; no `vscode-vX.Y.Z` locally or on `origin`; `X.Y.Z` above every
-  `vscode-v*` tag on `origin` (the Marketplace accepts only increasing versions); GitHub Release `vX.Y.Z` has
-  `jw-differ-X.Y.Z.vsix`. It then creates annotated tag `vscode-vX.Y.Z` on the release commit (not `HEAD`) and pushes
-  only that tag. Pushing the tag by hand works too.
-- The tag push runs
-  [Publish to VS Code Marketplace](https://github.com/jwilenius/differ/actions/workflows/publish-marketplace.yml)
-  (`publish-marketplace.yml`), which checks: tag is `vscode-vX.Y.Z` (plain `X.Y.Z`); `vX.Y.Z` exists on the same
-  commit; release asset `jw-differ-X.Y.Z.vsix` downloads; its packaged `extension/package.json` is
-  `jwilenius.jw-differ` at `X.Y.Z` (releases up to `v0.5.0` carry publisher `local` and are rejected). Then
-  the dependency checks of the build (`check:deps`, `npm ci --ignore-scripts`, `check:signatures`) and
-  `vsce publish --oidc --packagePath` with the locked `@vscode/vsce`.
-- Authentication: Marketplace Trusted Publishing (GitHub OIDC, no PAT). The Marketplace exchanges the job's OIDC token
-  for a credential valid 15 minutes. Policy on publisher `jwilenius`: owner `jwilenius`, repository `differ`, workflow
-  `publish-marketplace.yml`, environment `marketplace`; renaming any of them breaks publishing until the policy
-  matches.
-- Repository settings: environment `marketplace` with deployment branches and tags limited to tag pattern
-  `vscode-v*`. Optional: a tag ruleset on `vscode-v*` that restricts creation to maintainers, since creating the tag
-  publishes.
-- Do not promote `v0.5.0` or earlier (publisher `local`). The dependency checks read the release's lockfile at
-  promotion time: a newly published high-severity advisory in a shipped dependency, or malware in any, blocks promotion
-  until a newer release.
-- A failed run can be re-run; a version already on the Marketplace fails the publish step. To drop a promotion that
-  cannot succeed, delete its `vscode-vX.Y.Z` tag locally and on `origin`: it otherwise counts as promoted.
+- Promote: `scripts/publish-marketplace.sh X.Y.Z` (or `vX.Y.Z`; needs `gh`, authenticated).
+  It fetches tags, then checks: release tag `vX.Y.Z` on `origin`; no `vscode-vX.Y.Z` locally or on `origin`; `X.Y.Z` above every `vscode-v*` tag on `origin` (the Marketplace accepts only increasing versions); GitHub Release `vX.Y.Z` has `jw-differ-X.Y.Z.vsix`.
+  It then creates annotated tag `vscode-vX.Y.Z` on the release commit (not `HEAD`) and pushes only that tag.
+  Pushing the tag by hand works too.
+- The tag push runs [Publish to VS Code Marketplace](https://github.com/jwilenius/differ/actions/workflows/publish-marketplace.yml) (`publish-marketplace.yml`), which checks: tag is `vscode-vX.Y.Z` (plain `X.Y.Z`); `vX.Y.Z` exists on the same commit; release asset `jw-differ-X.Y.Z.vsix` downloads; its packaged `extension/package.json` is `jwilenius.jw-differ` at `X.Y.Z` (releases up to `v0.5.0` carry publisher `local` and are rejected).
+  Then the dependency checks of the build (`check:deps`, `npm ci --ignore-scripts`, `check:signatures`) and `vsce publish --oidc --packagePath` with the locked `@vscode/vsce`.
+- Authentication: Marketplace Trusted Publishing (GitHub OIDC, no PAT).
+  The Marketplace exchanges the job's OIDC token for a credential valid 15 minutes.
+  Policy on publisher `jwilenius`: owner `jwilenius`, repository `differ`, workflow `publish-marketplace.yml`, environment `marketplace`; renaming any of them breaks publishing until the policy matches.
+- Repository settings: environment `marketplace` with deployment branches and tags limited to tag pattern `vscode-v*`.
+  Optional: a tag ruleset on `vscode-v*` that restricts creation to maintainers, since creating the tag publishes.
+- Do not promote `v0.5.0` or earlier (publisher `local`).
+  The dependency checks read the release's lockfile at promotion time: a newly published high-severity advisory in a shipped dependency, or malware in any, blocks promotion until a newer release.
+- A failed run can be re-run; a version already on the Marketplace fails the publish step.
+  To drop a promotion that cannot succeed, delete its `vscode-vX.Y.Z` tag locally and on `origin`: it otherwise counts as promoted.
 
 ## Install a development build
 
-Every push to `main` that does not release builds a development installer after the checks pass; a release run keeps
-its release installer instead. Manual builds are also available.
+Every push to `main` that does not release builds a development installer after the checks pass; a release run keeps its release installer instead.
+Manual builds are also available.
 
 1. Open [Build and release VS Code installer](https://github.com/jwilenius/differ/actions/workflows/build-vsix.yml).
 2. Select a successful run and download the **jw-differ-vsix** artifact (retained for 30 days).
-3. Extract the ZIP to get `jw-differ-main-<commit>.vsix`, named by its 7-character commit hash so it never clashes with
-   a release installer. Its internal version is still the last release's.
+3. Extract the ZIP to get `jw-differ-main-<commit>.vsix`, named by its 7-character commit hash so it never clashes with a release installer.
+   Its internal version is still the last release's.
 4. In VS Code, run **Extensions: Install from VSIX...** and select that file.
 
 For a local installer, use Node.js 22, run `npm ci`, then `npm run package`.

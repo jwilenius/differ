@@ -32,8 +32,15 @@ import { COMPARISON_CHANGED_MESSAGE } from "./historyDiffProvider";
 import type { HistoryFileOpener } from "./historyDiffProvider";
 import { parseHistoryMessage } from "./historyMessages";
 import type { HistoryMessage } from "./historyMessages";
-import { candidateDirectories, discoverRepositoryRoots, findGitRepositoryRoot } from "./historyRepositoryDiscovery";
-import type { RepositoryRootFinder } from "./historyRepositoryDiscovery";
+import {
+  candidateDirectories,
+  discoverRepositoryRoots,
+  findGitRepositoryRoot,
+  findNestedRepositories,
+  listRepositoryChoices,
+  workspaceScanFolders,
+} from "./historyRepositoryDiscovery";
+import type { NestedRepositoryFinder, RepositoryChoice, RepositoryRootFinder } from "./historyRepositoryDiscovery";
 import { describeHistoryStatus } from "./historyStatusBar";
 
 export const HISTORY_VIEW_ID = "jwDiffer.history";
@@ -77,6 +84,8 @@ export interface HistoryViewProviderOptions {
   readonly createRepository?: (root: string, onCleanupError: (error: unknown) => void) => ClosableHistoryRepository;
   /** Defaults to Git. */
   readonly findRepositoryRoot?: RepositoryRootFinder;
+  /** Defaults to reading the workspace folders' directory entries. */
+  readonly findNestedRepositories?: NestedRepositoryFinder;
 }
 
 /** One repository's controller, adapter and view-only choices; kept for the whole session. */
@@ -162,6 +171,11 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider {
   private workingRefreshTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly createRepository: NonNullable<HistoryViewProviderOptions["createRepository"]>;
   private readonly findRepositoryRoot: RepositoryRootFinder;
+  private readonly findNestedRepositories: NestedRepositoryFinder;
+  /** Repositories found below the workspace folders; offered in the picker, opened only when picked. */
+  private nestedRepositories: readonly RepositoryChoice[] = [];
+  /** The opaque ID of each repository root offered so far, kept so a page's pick stays valid across rescans. */
+  private readonly repositoryIds = new Map<string, string>();
   private view: vscode.WebviewView | undefined;
   private viewSubscriptions: vscode.Disposable[] = [];
   private active: HistorySession | undefined;
@@ -185,6 +199,7 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider {
     this.createRepository = options.createRepository
       ?? ((root, onCleanupError) => new GitComparisonRepository(root, { onCleanupError }));
     this.findRepositoryRoot = options.findRepositoryRoot ?? findGitRepositoryRoot;
+    this.findNestedRepositories = options.findNestedRepositories ?? findNestedRepositories;
     this.statusItem.command = OPEN_HISTORY_COMMAND;
     this.statusItem.tooltip = "Open jw-differ history";
     this.workspaceSubscription = vscode.workspace.onDidChangeWorkspaceFolders(() => {
@@ -238,11 +253,8 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider {
   /** Adds newly discovered repositories, then reloads the active one's metadata and revalidates its choices. */
   async refresh(): Promise<void> {
     const previous = this.active;
-    await this.discoverRepositories();
-    // A session that discovery just activated is already loading.
-    if (this.active && this.active === previous) {
-      await this.load(this.active);
-    }
+    // A session that discovery activates loads then; the active one reloads without waiting for the folder scan.
+    await Promise.all([this.discoverRepositories(), previous && this.load(previous)]);
   }
 
   /** Cancels all work, then waits until every adapter has removed its private files. */
@@ -268,7 +280,10 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider {
 
   // ------------------------------------------------------------ repositories
 
-  /** Finds roots for local workspace folders and the active editor, adding sessions for new ones. */
+  /**
+   * Finds roots for local workspace folders and the active editor, adding sessions for new ones, and rescans the
+   * folders for repositories below them, which only the picker offers.
+   */
   private discoverRepositories(): Promise<void> {
     this.hasDiscovered = true;
     if (this.discovery) {
@@ -284,18 +299,24 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider {
   private async discoverUntilCurrent(): Promise<void> {
     do {
       this.isDiscoveryStale = false;
+      const nestedScan = this.findNestedRepositories(workspaceScanFolders());
       const result = await discoverRepositoryRoots(candidateDirectories(), this.findRepositoryRoot, (directory, error) => this.logInspectionError(directory, error));
       if (this.isDisposed) {
         return;
       }
       result.roots.forEach((root) => this.addSession(root));
-      this.discoveryProblem = result.problem ?? NO_REPOSITORY_FOUND;
+      // The first repository loads now rather than after the slower scan below the folders.
+      if (!this.active && this.sessions.length > 0) {
+        this.activate(this.sessions[0]);
+      }
+      const nested = await nestedScan;
+      if (this.isDisposed) {
+        return;
+      }
+      this.nestedRepositories = nested;
+      // With repositories to choose from, the user picks one; a lookup problem stays in the log.
+      this.discoveryProblem = nested.length > 0 ? null : result.problem ?? NO_REPOSITORY_FOUND;
     } while (this.isDiscoveryStale);
-
-    if (!this.active && this.sessions.length > 0) {
-      this.activate(this.sessions[0]);
-      return;
-    }
     this.publish();
   }
 
@@ -331,7 +352,7 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider {
     }
     const repository = this.createRepository(root, (error) => this.logError(`Cleanup failed in ${root}`, error));
     const session: HistorySession = {
-      id: randomUUID(),
+      id: this.repositoryIdOf(root),
       root,
       name: path.basename(root) || root,
       repository,
@@ -583,11 +604,39 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider {
     }
   }
 
+  /** Shows the picked repository, opening one the picker offered from the scan on its first pick. */
   private switchRepository(repositoryId: string): void {
-    const session = this.sessions.find((candidate) => candidate.id === repositoryId);
-    if (session && session !== this.active) {
+    const choice = this.repositoryChoices().find((candidate) => this.repositoryIdOf(candidate.root) === repositoryId);
+    if (choice === undefined) {
+      // A rescan dropped it after the page offered it; the page shows the actual choices again.
+      this.publish();
+      return;
+    }
+    const session = this.addSession(choice.root);
+    if (session !== this.active) {
       this.activate(session);
     }
+  }
+
+  /** Open sessions and repositories found below the workspace folders, whose labels win, sorted by label. */
+  private repositoryChoices(): readonly RepositoryChoice[] {
+    const opened = this.sessions.map((session) => ({ root: session.root, label: session.name }));
+    return listRepositoryChoices(this.nestedRepositories, opened);
+  }
+
+  /** The name the picker shows for `session`. */
+  private labelOf(session: HistorySession): string {
+    return this.nestedRepositories.find((choice) => choice.root === session.root)?.label ?? session.name;
+  }
+
+  private repositoryIdOf(root: string): string {
+    const known = this.repositoryIds.get(root);
+    if (known !== undefined) {
+      return known;
+    }
+    const id = randomUUID();
+    this.repositoryIds.set(root, id);
+    return id;
   }
 
   /**
@@ -850,7 +899,7 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider {
     const sessionWireRevision = isSameSession ? this.published.sessionWireRevision : wireRevision;
     this.published = { wireRevision, sessionId, sessionWireRevision };
     const context: HistoryPageContext = {
-      repositories: this.sessions.map((candidate) => ({ id: candidate.id, name: candidate.name })),
+      repositories: this.repositoryChoices().map((choice) => ({ id: this.repositoryIdOf(choice.root), name: choice.label, path: choice.root })),
       activeRepositoryId: sessionId,
       presentation,
       visibleOids,
@@ -936,7 +985,7 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider {
       this.statusItem.hide();
       return;
     }
-    this.statusItem.text = describeHistoryStatus(session.name, session.controller.getState());
+    this.statusItem.text = describeHistoryStatus(this.labelOf(session), session.controller.getState());
     this.statusItem.show();
   }
 

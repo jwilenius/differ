@@ -59,7 +59,7 @@ function makeContext(overrides: Partial<HistoryRenderContext> = {}): HistoryRend
     fuzzyMatchScriptUri: "res://fuzzyMatch.js",
     branchFilterScriptUri: "res://branchFilter.js",
     nonce: NONCE,
-    repositories: [{ id: "repo-1", name: "differ" }],
+    repositories: [{ id: "repo-1", name: "differ", path: "/work/differ" }],
     activeRepositoryId: "repo-1",
     presentation: { search: "", branchChoice: null, branch: null, focusedOid: null, rowLimit: HISTORY_PAGE_SIZE },
     visibleOids: history.commits.map((entry) => entry.oid),
@@ -420,7 +420,7 @@ describe("HtmlHistoryRenderer", () => {
       const context = makeContext();
       const { page } = renderer.render(makeState({ history: null, operations: { isLoading: true, isResolvingBase: false, isComparing: false } }), { ...context, visibleOids: [] });
 
-      const { update }: { update: HistoryUpdate } = renderer.update(makeState(), context, page);
+      const { update }: { update: HistoryUpdate } = renderer.update(makeState({ history: { ...history, isTruncated: true } }), context, page);
 
       expect(rowsIn(update.regions["history-commits"] ?? "")).toEqual(history.commits.map((entry) => entry.oid));
       expect(Object.keys(update.regions)).toEqual(expect.arrayContaining(["history-commits", "history-branch", "history-status", "history-commit-footer"]));
@@ -537,7 +537,7 @@ describe("HtmlHistoryRenderer", () => {
     const html = render(
       { history: hostileHistory, selectedOids: [ROOT], error: { operation: "compare", message: hostile } },
       {
-        repositories: [{ id: "repo-1", name: hostile }],
+        repositories: [{ id: "repo-1", name: hostile, path: hostile }],
         presentation: { search: hostile, branchChoice: null, branch: null, focusedOid: ROOT, rowLimit: HISTORY_PAGE_SIZE },
         visibleOids: [ROOT],
       },
@@ -890,6 +890,25 @@ describe("HtmlHistoryRenderer tooltips", () => {
   it("names the active repository, and says how to open one when there is none", () => {
     expect(titleOf(tagById(render(), "history-repository"))).toBe("Repository whose history is shown: differ");
     expect(titleOf(tagById(render({}, { repositories: [], activeRepositoryId: null }), "history-repository"))).toMatch(/^No Git repository is open/);
+  });
+
+  it("shows each repository's path as its option's tooltip", () => {
+    expect(render()).toContain('<option value="repo-1" title="/work/differ" selected>differ</option>');
+  });
+
+  it("selects a Choose… placeholder and asks for a choice while repositories are offered but none is shown", () => {
+    const repositories = [
+      { id: "repo-1", name: "alpha", path: "/work/alpha" },
+      { id: "repo-2", name: "group/beta", path: "/work/group/beta" },
+    ];
+
+    const html = render({ history: null }, { repositories, activeRepositoryId: null, visibleOids: [] });
+
+    expect(html).toContain('<option value="" selected>Choose…</option><option value="repo-1" title="/work/alpha">alpha</option><option value="repo-2" title="/work/group/beta">group/beta</option>');
+    expect(titleOf(tagById(html, "history-repository"))).toBe("Choose the repository whose history to show");
+    expect(titleOf(tagById(html, "history-status"))).toBe("Choose a repository to show its history");
+    expect(html).not.toContain("No commits match the filters");
+    expect(publicState(html).repositoryId).toBeNull();
   });
 
   it("counts the selection and the selected commits the filters hide", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { MAX_HISTORY_TEXT_LENGTH, parseHistoryMessage } from "../host/vscode/historyMessages";
+import { MAX_HISTORY_TEXT_LENGTH, parseChangedFileMenuTarget, parseHistoryMessage } from "../host/vscode/historyMessages";
 import type { HistoryMessage } from "../host/vscode/historyMessages";
 import { STAGED_CHANGES_ID, UNSTAGED_CHANGES_ID } from "../model/historyWorkingChanges";
 
@@ -173,5 +173,23 @@ describe("parseHistoryMessage", () => {
 
     expect(handle).toHaveBeenCalledTimes(1);
     expect(handle).toHaveBeenCalledWith({ type: "refresh", revision: 2 });
+  });
+});
+
+describe("parseChangedFileMenuTarget", () => {
+  const target = { webview: "jwDiffer.history", webviewSection: "changedFile", snapshotId: SNAPSHOT_ID, fileId: FILE_ID, preventDefaultContextMenuItems: true };
+
+  it("reads the snapshot and file of the changed file a context menu was opened on", () => {
+    expect(parseChangedFileMenuTarget(target)).toEqual({ snapshotId: SNAPSHOT_ID, fileId: FILE_ID });
+  });
+
+  it.each([
+    ["another webview section", { ...target, webviewSection: "commit" }],
+    ["a file ID that is no UUID", { ...target, fileId: "../secret" }],
+    ["a missing snapshot ID", { ...target, snapshotId: undefined }],
+    ["a resource URI, as other menus pass", "file:///work/a.txt"],
+    ["no target, as from the Command Palette or a key binding", undefined],
+  ])("rejects %s", (_name, value) => {
+    expect(parseChangedFileMenuTarget(value)).toBeNull();
   });
 });

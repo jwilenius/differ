@@ -70,16 +70,17 @@ Layout follows IntelliJ's Git Log: commit table (subject, branch/tag labels, aut
 In a narrow panel the subject keeps room for about 20 characters and the 8-character short hash is never cut: the author, then the date, are cut short with an ellipsis and then hidden; hovering a cell shows its full value.
 Each row's subject starts with a dot: filled for a commit, a hollow ring for a merge, a dashed ring for uncommitted changes; hovering it names the commit's parents, or on an uncommitted-change row says the changes sit on top of HEAD.
 
-| Gesture                         | Effect                                              |
-| ------------------------------- | --------------------------------------------------- |
-| Click                           | Select only that commit                             |
-| Ctrl/Cmd+click                  | Add or remove one commit                            |
-| Shift+click                     | Select the shown range from the last clicked commit |
-| Ctrl/Cmd+Shift+click            | Add that range to the selection                     |
-| `↑` / `↓`                       | Move focus; details update when you pause           |
-| Shift+`↑` / Shift+`↓`, Space    | Extend the selection / toggle the focused commit    |
-| **Clear**                       | Deselect everything                                 |
-| Double-click or `Enter` on file | Open its diff (base ↔ result) in the editor         |
+| Gesture                         | Effect                                                                                                        |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Click                           | Select only that commit                                                                                       |
+| Ctrl/Cmd+click                  | Add or remove one commit                                                                                      |
+| Shift+click                     | Select the shown range from the last clicked commit                                                           |
+| Ctrl/Cmd+Shift+click            | Add that range to the selection                                                                               |
+| `↑` / `↓`                       | Move focus; details update when you pause                                                                     |
+| Shift+`↑` / Shift+`↓`, Space    | Extend the selection / toggle the focused commit                                                              |
+| **Clear**                       | Deselect everything                                                                                           |
+| Double-click or `Enter` on file | Open its diff (base ↔ result) in the editor                                                                   |
+| Right-click on file             | **Copy Path** copies its absolute path, and **Copy Relative Path** copies its path relative to the repository |
 
 - **Search** filters by subject or hash (literal, case-insensitive); the branch filter shows commits reachable from that branch.
   Filtering never changes the selection: selected commits it hides are counted next to the selection.

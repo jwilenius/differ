@@ -82,6 +82,8 @@ export interface HistoryRenderContext extends HistoryPageContext {
   readonly fuzzyMatchScriptUri: string;
   /** `branchFilter.js`, the branch filter's combobox, which the client script creates. */
   readonly branchFilterScriptUri: string;
+  /** `tooltip.js`, which shows each element's `data-tooltip` text in place of a native `title` tooltip. */
+  readonly tooltipScriptUri: string;
   readonly nonce: string;
 }
 
@@ -236,10 +238,10 @@ const FAILED_OPERATION_LABELS: Readonly<Record<HistoryOperation, string>> = {
 };
 
 const COLUMN_HEADERS = [
-  `<th scope="col" class="subject-cell" title="Commit subject, after its branch and tag labels. ${SELECTION_GESTURES}">Subject</th>`,
-  `<th scope="col" class="author-cell" title="Commit author">Author</th>`,
-  `<th scope="col" class="date-cell" title="Author date, in the author's time zone">Date</th>`,
-  `<th scope="col" class="hash-cell" title="Abbreviated commit hash">Hash</th>`,
+  `<th scope="col" class="subject-cell" data-tooltip="Commit subject, after its branch and tag labels. ${SELECTION_GESTURES}">Subject</th>`,
+  `<th scope="col" class="author-cell" data-tooltip="Commit author">Author</th>`,
+  `<th scope="col" class="date-cell" data-tooltip="Author date, in the author's time zone">Date</th>`,
+  `<th scope="col" class="hash-cell" data-tooltip="Abbreviated commit hash">Hash</th>`,
 ].join("");
 
 const REF_KIND_LABELS: Readonly<Record<HistoryRefKind, string>> = {
@@ -319,6 +321,7 @@ ${regions["history-details"]}
 </main>
 <script nonce="${nonce}" src="${escapeHtml(context.fuzzyMatchScriptUri)}"></script>
 <script nonce="${nonce}" src="${escapeHtml(context.branchFilterScriptUri)}"></script>
+<script nonce="${nonce}" src="${escapeHtml(context.tooltipScriptUri)}"></script>
 <script nonce="${nonce}" src="${escapeHtml(assets.scriptUri)}"></script>
 </body>
 </html>`;
@@ -488,14 +491,14 @@ function renderRegions(view: HistoryView, rows: HistoryRowSet, branchFilter: str
  */
 function renderToolbar(presentation: HistoryPresentation, regions: Regions): string {
   return `<header class="history-toolbar" role="toolbar" aria-label="History controls">
-<span class="toolbar-group">${regions["history-repository"]}<button id="history-choose-repository" class="tool" title="Open another repository folder">Open…</button><button id="history-refresh" class="icon-button toolbar-action" title="Reload history" aria-label="Refresh history">${REFRESH_ICON}</button>${regions["history-highlight-changes"]}</span>
-<input id="history-search" class="search" type="search" placeholder="Search subject or hash" aria-label="Search commits by subject or hash" title="${SEARCH_TITLE}" value="${escapeHtml(presentation.search)}">
-<span class="toolbar-group"><span class="branch-filter"><input id="history-branch-input" class="branch-input" type="text" role="combobox" aria-label="Branch filter" title="${BRANCH_INPUT_TITLE}" aria-autocomplete="list" aria-expanded="false" aria-controls="history-branch-list" autocomplete="off" spellcheck="false"><ul id="history-branch-list" class="branch-list" role="listbox" aria-label="Branches" hidden></ul>${regions["history-branch"]}</span><button id="history-branch-local-only" class="option-toggle" title="Show local branches only" aria-label="Show local branches only" aria-pressed="false">${FILTER_ICON}</button>${regions["history-select-branch"]}</span>
+<span class="toolbar-group">${regions["history-repository"]}<button id="history-choose-repository" class="tool" data-tooltip="Open another repository folder">Open…</button><button id="history-refresh" class="icon-button toolbar-action" data-tooltip="Reload history" aria-label="Refresh history">${REFRESH_ICON}</button>${regions["history-highlight-changes"]}</span>
+<input id="history-search" class="search" type="search" placeholder="Search subject or hash" aria-label="Search commits by subject or hash" data-tooltip="${SEARCH_TITLE}" value="${escapeHtml(presentation.search)}">
+<span class="toolbar-group"><span class="branch-filter"><input id="history-branch-input" class="branch-input" type="text" role="combobox" aria-label="Branch filter" data-tooltip="${BRANCH_INPUT_TITLE}" aria-autocomplete="list" aria-expanded="false" aria-controls="history-branch-list" autocomplete="off" spellcheck="false"><ul id="history-branch-list" class="branch-list" role="listbox" aria-label="Branches" hidden></ul>${regions["history-branch"]}</span><button id="history-branch-local-only" class="option-toggle" data-tooltip="Show local branches only" aria-label="Show local branches only" aria-pressed="false">${FILTER_ICON}</button>${regions["history-select-branch"]}</span>
 <span class="toolbar-group base-control" role="group" aria-label="Comparison base">
-<span class="label" title="${BASE_LABEL_TITLE}">Base:</span>
+<span class="label" data-tooltip="${BASE_LABEL_TITLE}">Base:</span>
 ${regions["history-base-automatic"]}
 ${regions["history-base-input"]}
-<button id="history-base-pin" class="tool" title="${PIN_TITLE}">Pin</button>
+<button id="history-base-pin" class="tool" data-tooltip="${PIN_TITLE}">Pin</button>
 ${regions["history-base-current"]}
 </span>
 ${regions["history-selection"]}
@@ -509,29 +512,29 @@ ${regions["history-selection"]}
 function renderHighlightToggle(mode: HighlightMode): string {
   const { title, pressed, marks } = HIGHLIGHT_MODES[mode];
   const icon = `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M5 3.5h10M5 12.5h10" fill="none" stroke="currentColor"/>${marks}</svg>`;
-  return `<button id="history-highlight-changes" class="option-toggle" title="${title}" aria-label="${HIGHLIGHT_TITLE}" aria-pressed="${pressed}">${icon}</button>`;
+  return `<button id="history-highlight-changes" class="option-toggle" data-tooltip="${title}" aria-label="${HIGHLIGHT_TITLE}" aria-pressed="${pressed}">${icon}</button>`;
 }
 
 function renderSelectBranch(button: SelectBranchButton): string {
   const title = escapeHtml(button.title);
   const disabled = button.isEnabled ? "" : " disabled";
-  return `<button id="history-select-branch" class="icon-button" title="${title}" aria-label="Select branch commits"${disabled}>${SELECT_BRANCH_ICON}</button>`;
+  return `<button id="history-select-branch" class="icon-button" data-tooltip="${title}" aria-label="Select branch commits"${disabled}>${SELECT_BRANCH_ICON}</button>`;
 }
 
 /** Offers a selected Choose… placeholder while no repository is shown, so none loads until the user picks one. */
 function renderRepositorySelect(context: HistoryPageContext): string {
   if (context.repositories.length === 0) {
-    return `<select id="history-repository" aria-label="Repository" title="No Git repository is open; use Open… to choose a folder" disabled><option value="">No repository</option></select>`;
+    return `<select id="history-repository" aria-label="Repository" data-tooltip="No Git repository is open; use Open… to choose a folder" disabled><option value="">No repository</option></select>`;
   }
   const options = context.repositories
     .map((repository) => repositoryOption(repository, repository.id === context.activeRepositoryId))
     .join("");
   const active = context.repositories.find((repository) => repository.id === context.activeRepositoryId);
   if (active === undefined) {
-    return `<select id="history-repository" aria-label="Repository" title="Choose the repository whose history to show">${option("", "Choose…", true)}${options}</select>`;
+    return `<select id="history-repository" aria-label="Repository" data-tooltip="Choose the repository whose history to show">${option("", "Choose…", true)}${options}</select>`;
   }
   const title = `Repository whose history is shown: ${active.name}`;
-  return `<select id="history-repository" aria-label="Repository" title="${escapeHtml(title)}">${options}</select>`;
+  return `<select id="history-repository" aria-label="Repository" data-tooltip="${escapeHtml(title)}">${options}</select>`;
 }
 
 function repositoryOption(repository: HistoryRepositoryOption, isSelected: boolean): string {
@@ -573,9 +576,9 @@ function renderBaseControls(view: HistoryView): Pick<Regions, "history-base-auto
     ? "The base is chosen automatically: the parent of the earliest selected commit"
     : "Unpin the base and choose it automatically: the parent of the earliest selected commit";
   return {
-    "history-base-automatic": `<button id="history-base-automatic" class="tool" title="${automaticTitle}" aria-pressed="${isAutomatic}">Automatic</button>`,
-    "history-base-input": `<input id="history-base-input" type="text" placeholder="Commit, branch or tag" aria-label="Pin base to a commit, branch or tag" title="${BASE_INPUT_TITLE}" value="${escapeHtml(typed)}">`,
-    "history-base-current": `<span id="history-base-current" class="base-current" title="${escapeHtml(describeBaseInFull(view))}">${describeBase(view)}</span>`,
+    "history-base-automatic": `<button id="history-base-automatic" class="tool" data-tooltip="${automaticTitle}" aria-pressed="${isAutomatic}">Automatic</button>`,
+    "history-base-input": `<input id="history-base-input" type="text" placeholder="Commit, branch or tag" aria-label="Pin base to a commit, branch or tag" data-tooltip="${BASE_INPUT_TITLE}" value="${escapeHtml(typed)}">`,
+    "history-base-current": `<span id="history-base-current" class="base-current" data-tooltip="${escapeHtml(describeBaseInFull(view))}">${describeBase(view)}</span>`,
   };
 }
 
@@ -633,13 +636,13 @@ function renderSelectionSummary(view: HistoryView): string {
   const hidden = view.context.hiddenSelectedCount;
   const hiddenTitle = `${plural(hidden, "selected commit")} hidden by the search or branch filter; they stay selected and compared`;
   const hiddenText = hidden > 0
-    ? ` <span id="history-hidden-selected" class="hidden-selected" title="${hiddenTitle}">${hidden} hidden by filters</span>`
+    ? ` <span id="history-hidden-selected" class="hidden-selected" data-tooltip="${hiddenTitle}">${hidden} hidden by filters</span>`
     : "";
   const clear = count === 0
-    ? `<button id="history-clear-selection" class="tool" title="Nothing to clear: no commits are selected" disabled>Clear</button>`
-    : `<button id="history-clear-selection" class="tool" title="Deselect every commit">Clear</button>`;
+    ? `<button id="history-clear-selection" class="tool" data-tooltip="Nothing to clear: no commits are selected" disabled>Clear</button>`
+    : `<button id="history-clear-selection" class="tool" data-tooltip="Deselect every commit">Clear</button>`;
   return `<span id="history-selection" class="toolbar-group selection-summary">
-<span id="history-selection-count" aria-live="polite" title="${plural(count, "commit")} selected. ${SELECTION_GESTURES}">${count} selected${hiddenText}</span>
+<span id="history-selection-count" aria-live="polite" data-tooltip="${plural(count, "commit")} selected. ${SELECTION_GESTURES}">${count} selected${hiddenText}</span>
 ${clear}
 </span>`;
 }
@@ -648,7 +651,7 @@ ${clear}
 
 function renderStatus(view: HistoryView): string {
   const status = describeStatus(view);
-  return `<div id="history-status" class="history-status status-${status.tone}" role="status" aria-live="polite" title="${escapeHtml(textOf(status.text))}">${status.text}</div>`;
+  return `<div id="history-status" class="history-status status-${status.tone}" role="status" aria-live="polite" data-tooltip="${escapeHtml(textOf(status.text))}">${status.text}</div>`;
 }
 
 /** One line covering the most relevant of the controller's states; text is already escaped. */
@@ -732,16 +735,16 @@ function tabStopOid(view: HistoryView, rows: HistoryRowSet): string | null {
 function renderCommitFooter(view: HistoryView, rowCount: number): string {
   const remaining = view.context.visibleOids.length - rowCount;
   const loadMore = remaining > 0
-    ? `<button id="history-load-more" class="load-more" data-row-limit="${rowCount + HISTORY_PAGE_SIZE}" title="Show the next ${plural(Math.min(remaining, HISTORY_PAGE_SIZE), "commit")}">Load more (${formatCount(remaining)} more)</button>`
+    ? `<button id="history-load-more" class="load-more" data-row-limit="${rowCount + HISTORY_PAGE_SIZE}" data-tooltip="Show the next ${plural(Math.min(remaining, HISTORY_PAGE_SIZE), "commit")}">Load more (${formatCount(remaining)} more)</button>`
     : "";
   const history = view.state.history;
   const truncatedNote = history?.isTruncated
-    ? `<p id="history-truncated" class="truncated-note" title="The jwDiffer.historyMaxCommits setting caps how many commits are loaded">${describeLoadedCount(history)}. Older history is not loaded; raise the <code>jwDiffer.historyMaxCommits</code> setting to load more.</p>`
+    ? `<p id="history-truncated" class="truncated-note" data-tooltip="The jwDiffer.historyMaxCommits setting caps how many commits are loaded">${describeLoadedCount(history)}. Older history is not loaded; raise the <code>jwDiffer.historyMaxCommits</code> setting to load more.</p>`
     : "";
   // Without a loaded history the status line explains the empty table.
   const isEveryCommitFiltered = rowCount === 0 && history !== null;
   return `<div id="history-commit-footer">
-${isEveryCommitFiltered ? `<p class="empty" title="The search or branch filter hides every loaded commit">No commits match the filters</p>` : ""}
+${isEveryCommitFiltered ? `<p class="empty" data-tooltip="The search or branch filter hides every loaded commit">No commits match the filters</p>` : ""}
 ${loadMore}
 ${truncatedNote}
 </div>`;
@@ -756,11 +759,16 @@ function renderCommitRow(view: HistoryView, commit: HistoryCommit, hasTabStop: b
   const dotClass = commit.parents.length > 1 ? "commit-dot is-merge" : "commit-dot";
 
   return `<tr class="${classes}" role="row" data-oid="${escapeHtml(commit.oid)}" aria-selected="${isSelected}" tabindex="${hasTabStop ? 0 : -1}"${current}>`
-    + `<td class="subject-cell" role="gridcell" title="${escapeHtml(commit.subject)}"><span class="${dotClass}" title="${escapeHtml(describeParents(commit))}"></span>${renderRefLabels(view, commit.oid)}<span class="subject">${escapeHtml(commit.subject)}</span></td>`
-    + `<td class="author-cell" role="gridcell" title="${escapeHtml(commit.author)}">${escapeHtml(commit.author)}</td>`
-    + `<td class="date-cell" role="gridcell" title="${escapeHtml(formatFullDate(commit.authoredDate))}">${renderDate(commit.authoredDate)}</td>`
-    + `<td class="hash-cell" role="gridcell" title="${escapeHtml(commit.oid)}"><code>${shortHash(commit.oid)}</code></td>`
+    + `<td class="subject-cell" role="gridcell" data-tooltip="${escapeHtml(commit.subject)}">${renderDot(dotClass, escapeHtml(describeParents(commit)))}${renderRefLabels(view, commit.oid)}<span class="subject">${escapeHtml(commit.subject)}</span></td>`
+    + `<td class="author-cell" role="gridcell" data-tooltip="${escapeHtml(commit.author)}">${escapeHtml(commit.author)}</td>`
+    + `<td class="date-cell" role="gridcell" data-tooltip="${escapeHtml(formatFullDate(commit.authoredDate))}">${renderDate(commit.authoredDate)}</td>`
+    + `<td class="hash-cell" role="gridcell" data-tooltip="${escapeHtml(commit.oid)}"><code>${shortHash(commit.oid)}</code></td>`
     + `</tr>`;
+}
+
+/** A dot has no text, so its escaped `tooltip` also names it for screen readers. */
+function renderDot(classes: string, tooltip: string): string {
+  return `<span class="${classes}" role="img" aria-label="${tooltip}" data-tooltip="${tooltip}"></span>`;
 }
 
 /** The commit dot's tooltip: the commit's parents. */
@@ -778,7 +786,7 @@ function describeParents(commit: HistoryCommit): string {
 
 function renderRefLabels(view: HistoryView, oid: string): string {
   return (view.refs.get(oid) ?? [])
-    .map((ref) => `<span class="ref-label ${REF_CLASSES[ref.kind]}" title="${escapeHtml(describeRef(ref))}">${escapeHtml(ref.name)}</span>`)
+    .map((ref) => `<span class="ref-label ${REF_CLASSES[ref.kind]}" data-tooltip="${escapeHtml(describeRef(ref))}">${escapeHtml(ref.name)}</span>`)
     .join("");
 }
 
@@ -808,11 +816,11 @@ function renderWorkingRow(view: HistoryView, id: WorkingChangeId, summary: Worki
   const count = fileCountText(workingChangeCount(summary, id), summary.isTruncated);
   const title = escapeHtml(describeWorkingChange(id, summary));
 
-  return `<tr class="${classes}" role="row" data-oid="${id}" aria-selected="${isSelected}" tabindex="${hasTabStop ? 0 : -1}"${current} aria-label="${label}, ${count}" title="${title}">`
-    + `<td class="subject-cell" role="gridcell" title="${title}"><span class="commit-dot is-working" title="${WORKING_DOT_TITLE}"></span><span class="subject working-label">${label}</span> <span class="working-count">${count}</span>${renderConflictMarker(id, summary)}</td>`
+  return `<tr class="${classes}" role="row" data-oid="${id}" aria-selected="${isSelected}" tabindex="${hasTabStop ? 0 : -1}"${current} aria-label="${label}, ${count}" data-tooltip="${title}">`
+    + `<td class="subject-cell" role="gridcell" data-tooltip="${title}">${renderDot("commit-dot is-working", WORKING_DOT_TITLE)}<span class="subject working-label">${label}</span> <span class="working-count">${count}</span>${renderConflictMarker(id, summary)}</td>`
     + `<td class="author-cell" role="gridcell"></td>`
     + `<td class="date-cell" role="gridcell"></td>`
-    + `<td class="hash-cell" role="gridcell" title="${NOT_A_COMMIT_TITLE}"><code>${NO_HASH}</code></td>`
+    + `<td class="hash-cell" role="gridcell" data-tooltip="${NOT_A_COMMIT_TITLE}"><code>${NO_HASH}</code></td>`
     + `</tr>`;
 }
 
@@ -822,7 +830,7 @@ function renderConflictMarker(id: WorkingChangeId, summary: WorkingChangeSummary
     return "";
   }
   const text = plural(summary.conflicted, "conflict");
-  return ` <span class="working-conflicts" title="${describeConflicts(summary)}">${text}</span>`;
+  return ` <span class="working-conflicts" data-tooltip="${describeConflicts(summary)}">${text}</span>`;
 }
 
 /** The row's tooltip: what is compared with what, and what is left out. */
@@ -858,7 +866,7 @@ function fileCountText(count: number, isTruncated: boolean): string {
 function renderFiles(view: HistoryView): string {
   const comparison = view.state.comparison;
   return `<section id="history-files" class="files-pane" aria-labelledby="history-files-heading">
-<h2 id="history-files-heading" title="Net changes from the base to the replayed selection; double-click a file or press Enter on it to open its diff">Changed files</h2>
+<h2 id="history-files-heading" data-tooltip="Net changes from the base to the replayed selection; double-click a file or press Enter on it to open its diff">Changed files</h2>
 ${comparison?.kind === "ready" && comparison.isIncomplete ? renderIncompleteNote() : ""}
 ${comparison?.kind === "ready" ? renderFileList(comparison.snapshotId, comparison.files) : ""}
 ${comparison?.kind === "blocked" ? renderBlockedPaths(comparison.paths) : ""}
@@ -868,12 +876,12 @@ ${comparison?.kind === "blocked" ? renderBlockedPaths(comparison.paths) : ""}
 /** Heads the changed files of a comparison that left unstaged changes past the path limit out. */
 function renderIncompleteNote(): string {
   const limit = formatCount(WORKING_CHANGE_PATH_LIMIT);
-  return `<p id="history-files-incomplete" class="truncated-note" title="More than ${limit} paths changed on disk; unstaged changes past the first ${limit} are left out of this comparison">Incomplete: only the first ${limit} changed files are compared</p>`;
+  return `<p id="history-files-incomplete" class="truncated-note" data-tooltip="More than ${limit} paths changed on disk; unstaged changes past the first ${limit} are left out of this comparison">Incomplete: only the first ${limit} changed files are compared</p>`;
 }
 
 function renderFileList(snapshotId: string, files: readonly ComparisonFile[]): string {
   if (files.length === 0) {
-    return `<p class="empty" title="The selected changes cancel out">No net changes</p>`;
+    return `<p class="empty" data-tooltip="The selected changes cancel out">No net changes</p>`;
   }
   const items = files.map((file) => `<li>${renderFileButton(snapshotId, file)}</li>`).join("\n");
   return `<ul id="history-file-list" class="file-list" aria-label="Changed files; press Enter or double-click to open a diff">\n${items}\n</ul>`;
@@ -890,7 +898,7 @@ function renderFileButton(snapshotId: string, file: ComparisonFile): string {
   const label = isRenamed ? `${status.name}: ${oldPath} → ${path}` : `${status.name}: ${path}`;
   const title = [label, ...details, "Double-click or press Enter to open its diff"].join("\n");
 
-  return `<button class="file-row status-${file.status}" data-snapshot-id="${escapeHtml(snapshotId)}" data-file-id="${escapeHtml(file.id)}" aria-label="${escapeHtml(label)}" title="${escapeHtml(title)}">`
+  return `<button class="file-row status-${file.status}" data-snapshot-id="${escapeHtml(snapshotId)}" data-file-id="${escapeHtml(file.id)}" aria-label="${escapeHtml(label)}" data-tooltip="${escapeHtml(title)}">`
     + `<span class="file-status" aria-hidden="true">${status.letter}</span> <span class="file-path">${escapeHtml(path)}</span>${origin}${meta}</button>`;
 }
 
@@ -913,8 +921,8 @@ function describeFileDetails(file: ComparisonFile): readonly string[] {
 }
 
 function renderBlockedPaths(paths: readonly string[]): string {
-  const items = paths.map((path) => `<li title="${escapeHtml(`Conflicting path: ${path}`)}">${escapeHtml(path)}</li>`).join("");
-  return `<p class="blocked-note" title="Change the selection or the base and the replay is tried again">No files can be opened until the replay applies cleanly. Conflicting paths:</p>
+  const items = paths.map((path) => `<li data-tooltip="${escapeHtml(`Conflicting path: ${path}`)}">${escapeHtml(path)}</li>`).join("");
+  return `<p class="blocked-note" data-tooltip="Change the selection or the base and the replay is tried again">No files can be opened until the replay applies cleanly. Conflicting paths:</p>
 <ul class="blocked-paths">${items}</ul>`;
 }
 
@@ -929,7 +937,7 @@ function renderReplay(view: HistoryView): string {
     const failing = isFailing ? ` class="is-failing"` : "";
     const stoppedAt = isWorkingChangeId(oid) ? "these changes" : "this commit";
     const title = isFailing ? `${describeCommit(view, oid)}\nReplay stopped at ${stoppedAt}` : describeCommit(view, oid);
-    return `<li data-oid="${escapeHtml(oid)}"${failing} title="${escapeHtml(title)}">${commitLabel(view, oid)}${renderMainlineSelect(view, oid)}</li>`;
+    return `<li data-oid="${escapeHtml(oid)}"${failing} data-tooltip="${escapeHtml(title)}">${commitLabel(view, oid)}${renderMainlineSelect(view, oid)}</li>`;
   });
   const heading = hasOrder ? "Replay order" : "Selected commits";
   const headingTitle = hasOrder
@@ -937,7 +945,7 @@ function renderReplay(view: HistoryView): string {
     : "The selected commits, in selection order until Git has ordered them";
 
   return `<section id="history-replay" class="replay-pane" aria-labelledby="history-replay-heading">
-<h2 id="history-replay-heading" title="${headingTitle}">${heading}</h2>
+<h2 id="history-replay-heading" data-tooltip="${headingTitle}">${heading}</h2>
 ${items.length > 0 ? `<ol class="replay-order">${items.join("")}</ol>` : ""}
 </section>`;
 }
@@ -955,7 +963,7 @@ function renderMainlineSelect(view: HistoryView, oid: string): string {
     return `<option value="${index + 1}" title="${escapeHtml(title)}"${index + 1 === chosen ? " selected" : ""}>${escapeHtml(label)}</option>`;
   });
   const title = `Merge ${abbreviate(commit.oid)} is compared against parent ${chosen}: ${describeCommit(view, commit.parents[chosen - 1] ?? "")}`;
-  return ` <select class="mainline-select" data-oid="${escapeHtml(commit.oid)}" aria-label="Compare merge ${shortHash(commit.oid)} against parent" title="${escapeHtml(title)}">${options.join("")}</select>`;
+  return ` <select class="mainline-select" data-oid="${escapeHtml(commit.oid)}" aria-label="Compare merge ${shortHash(commit.oid)} against parent" data-tooltip="${escapeHtml(title)}">${options.join("")}</select>`;
 }
 
 function renderDetails(view: HistoryView): string {
@@ -963,10 +971,10 @@ function renderDetails(view: HistoryView): string {
   const commit = focusedOid === null ? undefined : view.commitOf(focusedOid);
   const summary = view.state.workingChanges;
   const isWorkingFocused = focusedOid !== null && isWorkingChangeId(focusedOid) && summary !== null;
-  const empty = `<p class="empty" title="Click a commit, or move to it with ↑/↓, to show its hash, author, date and parents">Focus a commit to see its details</p>`;
+  const empty = `<p class="empty" data-tooltip="Click a commit, or move to it with ↑/↓, to show its hash, author, date and parents">Focus a commit to see its details</p>`;
   const body = commit ? renderCommitDetails(view, commit) : empty;
   return `<section id="history-details" class="details-pane" aria-labelledby="history-details-heading">
-<h2 id="history-details-heading" title="The focused commit's subject, labels, hash, author, date and parents">Commit details</h2>
+<h2 id="history-details-heading" data-tooltip="The focused commit's subject, labels, hash, author, date and parents">Commit details</h2>
 ${isWorkingFocused ? renderWorkingDetails(focusedOid, summary) : body}
 </section>`;
 }
@@ -974,21 +982,21 @@ ${isWorkingFocused ? renderWorkingDetails(focusedOid, summary) : body}
 function renderWorkingDetails(id: WorkingChangeId, summary: WorkingChangeSummary): string {
   const label = workingChangeLabel(id);
   const description = escapeHtml(describeWorkingChange(id, summary));
-  return `<p class="details-subject" title="${label}">${label}</p>
-<p class="details-working" title="${description}">${description}</p>`;
+  return `<p class="details-subject" data-tooltip="${label}">${label}</p>
+<p class="details-working" data-tooltip="${description}">${description}</p>`;
 }
 
 function renderCommitDetails(view: HistoryView, commit: HistoryCommit): string {
   const parents = commit.parents
-    .map((parent) => `<code title="${escapeHtml(describeCommit(view, parent))}">${shortHash(parent)}</code>`)
+    .map((parent) => `<code data-tooltip="${escapeHtml(describeCommit(view, parent))}">${shortHash(parent)}</code>`)
     .join(" ") || "none (root commit)";
-  return `<p class="details-subject" title="${escapeHtml(commit.subject)}">${escapeHtml(commit.subject)}</p>
+  return `<p class="details-subject" data-tooltip="${escapeHtml(commit.subject)}">${escapeHtml(commit.subject)}</p>
 <p class="details-refs">${renderRefLabels(view, commit.oid)}</p>
 <dl class="details-fields">
-<dt>Hash</dt><dd title="${escapeHtml(commit.oid)}"><code>${escapeHtml(commit.oid)}</code></dd>
-<dt>Author</dt><dd title="${escapeHtml(commit.author)}">${escapeHtml(commit.author)}</dd>
-<dt>Date</dt><dd title="${escapeHtml(formatFullDate(commit.authoredDate))}">${renderDate(commit.authoredDate)}</dd>
-<dt>Parents</dt><dd title="${commit.parents.length === 0 ? "A root commit has no parents" : escapeHtml(commit.parents.join("\n"))}">${parents}</dd>
+<dt>Hash</dt><dd data-tooltip="${escapeHtml(commit.oid)}"><code>${escapeHtml(commit.oid)}</code></dd>
+<dt>Author</dt><dd data-tooltip="${escapeHtml(commit.author)}">${escapeHtml(commit.author)}</dd>
+<dt>Date</dt><dd data-tooltip="${escapeHtml(formatFullDate(commit.authoredDate))}">${renderDate(commit.authoredDate)}</dd>
+<dt>Parents</dt><dd data-tooltip="${commit.parents.length === 0 ? "A root commit has no parents" : escapeHtml(commit.parents.join("\n"))}">${parents}</dd>
 </dl>`;
 }
 

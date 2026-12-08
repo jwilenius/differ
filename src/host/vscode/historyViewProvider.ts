@@ -938,6 +938,7 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider {
         },
         fuzzyMatchScriptUri: this.mediaUri(view, "fuzzyMatch.js"),
         branchFilterScriptUri: this.mediaUri(view, "branchFilter.js"),
+        tooltipScriptUri: this.mediaUri(view, "tooltip.js"),
         nonce: randomBytes(NONCE_BYTES).toString("base64"),
       });
       view.webview.html = document.html;

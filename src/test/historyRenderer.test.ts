@@ -58,6 +58,7 @@ function makeContext(overrides: Partial<HistoryRenderContext> = {}): HistoryRend
     assets: { styleUri: "res://history.css", scriptUri: "res://history.js", cspSource: "res:" },
     fuzzyMatchScriptUri: "res://fuzzyMatch.js",
     branchFilterScriptUri: "res://branchFilter.js",
+    tooltipScriptUri: "res://tooltip.js",
     nonce: NONCE,
     repositories: [{ id: "repo-1", name: "differ", path: "/work/differ" }],
     activeRepositoryId: "repo-1",
@@ -145,8 +146,8 @@ describe("HtmlHistoryRenderer", () => {
   it("starts each commit's subject with a dot, hollow for a merge", () => {
     const html = render();
 
-    expect(rowHtml(html, MERGE)).toContain('<td class="subject-cell" role="gridcell" title="Merge side"><span class="commit-dot is-merge" title=');
-    expect(rowHtml(html, SIDE)).toContain('<td class="subject-cell" role="gridcell" title="Side work"><span class="commit-dot" title=');
+    expect(rowHtml(html, MERGE)).toContain('<td class="subject-cell" role="gridcell" data-tooltip="Merge side"><span class="commit-dot is-merge" role="img" aria-label=');
+    expect(rowHtml(html, SIDE)).toContain('<td class="subject-cell" role="gridcell" data-tooltip="Side work"><span class="commit-dot" role="img" aria-label=');
     expect(html).not.toContain('<svg class="graph"');
   });
 
@@ -174,14 +175,14 @@ describe("HtmlHistoryRenderer", () => {
 
     expect(html).toContain('aria-pressed="false"');
     expect(html).toContain(`<span class="base-pinned">v1</span> <code>${ROOT.slice(0, 8)}</code>`);
-    expect(html).toContain('id="history-base-input" type="text" placeholder="Commit, branch or tag" aria-label="Pin base to a commit, branch or tag" title="Commit, branch or tag to pin as the base; press Enter or Pin" value="v1"');
+    expect(html).toContain('id="history-base-input" type="text" placeholder="Commit, branch or tag" aria-label="Pin base to a commit, branch or tag" data-tooltip="Commit, branch or tag to pin as the base; press Enter or Pin" value="v1"');
   });
 
   it("announces loading and comparing in a live status", () => {
     const loading = render({ operations: { isLoading: true, isResolvingBase: false, isComparing: false } });
     const comparing = render({ selectedOids: [MIDDLE], operations: { isLoading: false, isResolvingBase: false, isComparing: true } });
 
-    expect(loading).toContain('role="status" aria-live="polite" title="Loading history…">Loading history…');
+    expect(loading).toContain('role="status" aria-live="polite" data-tooltip="Loading history…">Loading history…');
     expect(comparing).toContain("Comparing 1 selected commit…");
   });
 
@@ -206,8 +207,8 @@ describe("HtmlHistoryRenderer", () => {
     const html = render({ selectedOids: [ROOT, MIDDLE], comparison });
 
     expect(html).toContain(`Replay stopped at <code>${MIDDLE.slice(0, 8)}</code>`);
-    expect(html).toContain('<li title="Conflicting path: src/&lt;a&gt;.ts">src/&lt;a&gt;.ts</li>');
-    expect(html).toContain(`<li data-oid="${MIDDLE}" class="is-failing" title="${MIDDLE} Middle work\nReplay stopped at this commit">`);
+    expect(html).toContain('<li data-tooltip="Conflicting path: src/&lt;a&gt;.ts">src/&lt;a&gt;.ts</li>');
+    expect(html).toContain(`<li data-oid="${MIDDLE}" class="is-failing" data-tooltip="${MIDDLE} Middle work\nReplay stopped at this commit">`);
     expect(html).toContain("Automatic: empty tree");
     expect(html).not.toContain("data-file-id");
   });
@@ -234,8 +235,8 @@ describe("HtmlHistoryRenderer", () => {
 
     expect(html).toContain(`data-snapshot-id="${SNAPSHOT_ID}" data-file-id="f-rename" aria-label="Renamed: old.txt → new.txt"`);
     expect(html).toContain("Mode 100644 → 100755");
-    expect(html).toContain('title="Added: logo.png\nBinary file\nDouble-click or press Enter to open its diff"');
-    expect(html).toContain('title="Renamed: old.txt → new.txt\nMode 100644 → 100755\nDouble-click or press Enter to open its diff"');
+    expect(html).toContain('data-tooltip="Added: logo.png\nBinary file\nDouble-click or press Enter to open its diff"');
+    expect(html).toContain('data-tooltip="Renamed: old.txt → new.txt\nMode 100644 → 100755\nDouble-click or press Enter to open its diff"');
     expect(publicState(html).snapshotId).toBe(SNAPSHOT_ID);
   });
 
@@ -258,7 +259,7 @@ describe("HtmlHistoryRenderer", () => {
     const { html } = new HtmlHistoryRenderer().render(state, makeContext({ visibleOids: many.map((entry) => entry.oid) }));
 
     expect(html.match(/<tr class="commit-row/g)).toHaveLength(HISTORY_PAGE_SIZE);
-    expect(html).toContain(`id="history-load-more" class="load-more" data-row-limit="${HISTORY_PAGE_SIZE * 2}" title="Show the next 1 commit">Load more (1 more)`);
+    expect(html).toContain(`id="history-load-more" class="load-more" data-row-limit="${HISTORY_PAGE_SIZE * 2}" data-tooltip="Show the next 1 commit">Load more (1 more)`);
   });
 
   it("reads only the rendered rows' commits on render and Load more, and not on selection change", () => {
@@ -328,7 +329,7 @@ describe("HtmlHistoryRenderer", () => {
       const changed = renderer.update(makeState(), { ...context, wireRevision: 9, selectBranch: { isEnabled: false, title: "Finding the commits on feature…" } }, unchanged.page);
 
       expect(unchanged.update.regions).not.toHaveProperty("history-select-branch");
-      expect(changed.update.regions["history-select-branch"]).toContain('title="Finding the commits on feature…"');
+      expect(changed.update.regions["history-select-branch"]).toContain('data-tooltip="Finding the commits on feature…"');
       expect(changed.update.regions["history-select-branch"]).toContain(" disabled>");
     });
 
@@ -446,8 +447,8 @@ describe("HtmlHistoryRenderer", () => {
 
     const { html } = new HtmlHistoryRenderer().render(state, makeContext({ visibleOids: many.map((entry) => entry.oid) }));
 
-    expect(html).toContain('role="status" aria-live="polite" title="Showing the newest 1,234 commits; select commits to see their changes">Showing the newest 1,234 commits; select commits to see their changes');
-    expect(html).toContain('<p id="history-truncated" class="truncated-note" title="The jwDiffer.historyMaxCommits setting caps how many commits are loaded">Showing the newest 1,234 commits. Older history is not loaded; raise the <code>jwDiffer.historyMaxCommits</code> setting to load more.</p>');
+    expect(html).toContain('role="status" aria-live="polite" data-tooltip="Showing the newest 1,234 commits; select commits to see their changes">Showing the newest 1,234 commits; select commits to see their changes');
+    expect(html).toContain('<p id="history-truncated" class="truncated-note" data-tooltip="The jwDiffer.historyMaxCommits setting caps how many commits are loaded">Showing the newest 1,234 commits. Older history is not loaded; raise the <code>jwDiffer.historyMaxCommits</code> setting to load more.</p>');
     expect(html).toContain("Load more (1,034 more)");
   });
 
@@ -568,8 +569,9 @@ describe("HtmlHistoryRenderer", () => {
     expect(html).toContain(`content="default-src 'none'; style-src res:; script-src 'nonce-${NONCE}'"`);
     expect(html).toContain(`<script nonce="${NONCE}" src="res://fuzzyMatch.js"></script>
 <script nonce="${NONCE}" src="res://branchFilter.js"></script>
+<script nonce="${NONCE}" src="res://tooltip.js"></script>
 <script nonce="${NONCE}" src="res://history.js"></script>`);
-    expect(html.match(/<script/g)).toHaveLength(3);
+    expect(html.match(/<script/g)).toHaveLength(4);
     expect(html).not.toMatch(/\son[a-z]+=/i);
     expect(html).not.toMatch(/\sstyle=/i);
     expect(() => new HtmlHistoryRenderer().render(makeState(), makeContext({ nonce: "x'; script-src *" }))).toThrow();
@@ -585,15 +587,15 @@ describe("HtmlHistoryRenderer", () => {
     expect(html).toContain('role="combobox"');
     expect(html).toContain('aria-controls="history-branch-list"');
     expect(html).toContain('<select id="history-branch" hidden>');
-    expect(html).toContain('<button id="history-clear-selection" class="tool" title="Deselect every commit">Clear</button>');
-    expect(html).toContain('<button id="history-branch-local-only" class="option-toggle" title="Show local branches only" aria-label="Show local branches only" aria-pressed="false"><svg ');
+    expect(html).toContain('<button id="history-clear-selection" class="tool" data-tooltip="Deselect every commit">Clear</button>');
+    expect(html).toContain('<button id="history-branch-local-only" class="option-toggle" data-tooltip="Show local branches only" aria-label="Show local branches only" aria-pressed="false"><svg ');
     expect(html).toContain('<option value="" selected>All branches</option>');
   });
 
   it("renders Refresh as a toolbar icon button with a tooltip and an accessible name", () => {
     const button = render().match(/<button id="history-refresh"[^>]*>(.*?)<\/button>/)!;
 
-    expect(button[0]).toContain('<button id="history-refresh" class="icon-button toolbar-action" title="Reload history" aria-label="Refresh history">');
+    expect(button[0]).toContain('<button id="history-refresh" class="icon-button toolbar-action" data-tooltip="Reload history" aria-label="Refresh history">');
     expect(button[1]).toMatch(/^<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false">.*<\/svg>$/);
     expect(button[1]).toContain('stroke="currentColor"');
   });
@@ -602,8 +604,8 @@ describe("HtmlHistoryRenderer", () => {
     const enabled = render();
     const disabled = render({}, { selectBranch: { isEnabled: false, title: "<main> has no upstream & so on" } });
 
-    expect(enabled).toContain('<button id="history-select-branch" class="icon-button" title="Select every commit on feature that is not on main" aria-label="Select branch commits"><svg ');
-    expect(disabled).toContain('<button id="history-select-branch" class="icon-button" title="&lt;main&gt; has no upstream &amp; so on" aria-label="Select branch commits" disabled><svg ');
+    expect(enabled).toContain('<button id="history-select-branch" class="icon-button" data-tooltip="Select every commit on feature that is not on main" aria-label="Select branch commits"><svg ');
+    expect(disabled).toContain('<button id="history-select-branch" class="icon-button" data-tooltip="&lt;main&gt; has no upstream &amp; so on" aria-label="Select branch commits" disabled><svg ');
   });
 
   it("renders the highlight mode as a released, half pressed or pressed icon button whose tooltip names the mode and the next", () => {
@@ -613,7 +615,7 @@ describe("HtmlHistoryRenderer", () => {
 
     const name = "Highlight the lines the selected changes made in open editors";
     const button = (title: string, pressed: string) =>
-      `<button id="history-highlight-changes" class="option-toggle" title="${title}" aria-label="${name}" aria-pressed="${pressed}"><svg `;
+      `<button id="history-highlight-changes" class="option-toggle" data-tooltip="${title}" aria-label="${name}" aria-pressed="${pressed}"><svg `;
     expect(off).toContain(button("Highlight selected changes: Off. Click to mark the changed lines in the editor gutter", "false"));
     expect(gutter).toContain(button("Highlight selected changes: Gutter. Click to also highlight the text of the changed lines", "mixed"));
     expect(gutterAndText).toContain(button("Highlight selected changes: Gutter + text. Click to turn off", "true"));
@@ -668,11 +670,11 @@ describe("HtmlHistoryRenderer working-change rows", () => {
     const unstaged = rowHtml(html, UNSTAGED_CHANGES_ID);
 
     expect(staged).toContain('aria-label="Staged changes, 1 file"');
-    expect(staged).toContain('title="Staged changes: 1 file in the index compared with HEAD. Select to include them; they replay after any selected commits."');
+    expect(staged).toContain('data-tooltip="Staged changes: 1 file in the index compared with HEAD. Select to include them; they replay after any selected commits."');
     expect(unstaged).toContain('aria-label="Unstaged changes, 3 files"');
-    expect(unstaged).toContain('title="Unstaged changes: 3 files on disk compared with the index, including 1 untracked. Unsaved editor text is not included."');
-    expect(unstaged).toContain('<span class="commit-dot is-working" title="Uncommitted changes on top of HEAD"></span>');
-    expect(unstaged).toContain('<td class="hash-cell" role="gridcell" title="Not a commit"><code>—</code></td>');
+    expect(unstaged).toContain('data-tooltip="Unstaged changes: 3 files on disk compared with the index, including 1 untracked. Unsaved editor text is not included."');
+    expect(unstaged).toContain('<span class="commit-dot is-working" role="img" aria-label="Uncommitted changes on top of HEAD" data-tooltip="Uncommitted changes on top of HEAD"></span>');
+    expect(unstaged).toContain('<td class="hash-cell" role="gridcell" data-tooltip="Not a commit"><code>—</code></td>');
   });
 
   it("names working changes by label when they are among several earliest selections", () => {
@@ -688,7 +690,7 @@ describe("HtmlHistoryRenderer working-change rows", () => {
     const unstaged = rowHtml(html, UNSTAGED_CHANGES_ID);
 
     expect(unstaged).toContain('aria-label="Unstaged changes, 3+ files"');
-    expect(unstaged).toContain('<span class="working-conflicts" title="2 conflicted files use the HEAD version in the index.">2 conflicts</span>');
+    expect(unstaged).toContain('<span class="working-conflicts" data-tooltip="2 conflicted files use the HEAD version in the index.">2 conflicts</span>');
     expect(unstaged).toContain("Only the first 5,000 paths are counted, so a comparison of them is incomplete.");
     expect(rowHtml(html, STAGED_CHANGES_ID)).toContain("Only the first 5,000 paths are counted.\"");
     expect(rowHtml(html, STAGED_CHANGES_ID)).not.toContain("working-conflicts");
@@ -700,7 +702,7 @@ describe("HtmlHistoryRenderer working-change rows", () => {
 
     expect(complete).not.toContain("history-files-incomplete");
     expect(incomplete).toContain(">Incomplete: only the first 5,000 changed files are compared</p>");
-    expect(incomplete).toMatch(/<p id="history-files-incomplete" class="truncated-note" title="[^"]*5,000[^"]*">/);
+    expect(incomplete).toMatch(/<p id="history-files-incomplete" class="truncated-note" data-tooltip="[^"]*5,000[^"]*">/);
   });
 
   it("shows no rows when none are visible", () => {
@@ -714,8 +716,8 @@ describe("HtmlHistoryRenderer working-change rows", () => {
     const html = renderWorking({}, focusing(STAGED_CHANGES_ID));
     const details = html.slice(html.indexOf('<section id="history-details"'));
 
-    expect(details).toContain('<p class="details-subject" title="Staged changes">Staged changes</p>');
-    expect(details).toContain('<p class="details-working" title="Staged changes: 1 file in the index');
+    expect(details).toContain('<p class="details-subject" data-tooltip="Staged changes">Staged changes</p>');
+    expect(details).toContain('<p class="details-working" data-tooltip="Staged changes: 1 file in the index');
     expect(rowFor(html, STAGED_CHANGES_ID)).toContain("is-focused");
   });
 
@@ -787,8 +789,8 @@ describe("HtmlHistoryRenderer tooltips", () => {
     return [...html.matchAll(/<(?:button|input|select)\b[^>]*>/g)].map((match) => match[0]).filter((tag) => !/\shidden[\s>]/.test(tag));
   }
 
-  function titleOf(tag: string): string | undefined {
-    const match = / title="([^"]*)"/.exec(tag);
+  function tooltipOf(tag: string): string | undefined {
+    const match = / data-tooltip="([^"]*)"/.exec(tag);
     return match ? decodeAttribute(match[1]!) : undefined;
   }
 
@@ -837,7 +839,15 @@ describe("HtmlHistoryRenderer tooltips", () => {
     const tags = controls(pages[name]!);
 
     expect(tags.length).toBeGreaterThan(5);
-    expect(tags.filter((tag) => !titleOf(tag)?.trim())).toEqual([]);
+    expect(tags.filter((tag) => !tooltipOf(tag)?.trim())).toEqual([]);
+  });
+
+  // A native `title` tooltip would show beside the client's own; a select's options keep theirs, as their open list is
+  // drawn outside the page, where the client's tooltip cannot reach.
+  it.each(Object.keys(pages))("leaves native tooltips to select options only with %s", (name) => {
+    const titled = [...pages[name]!.matchAll(/<([a-z0-9]+)\b[^>]*\stitle="/g)].map((match) => match[1]);
+
+    expect(titled.filter((tag) => tag !== "option")).toEqual([]);
   });
 
   it("explains every column header and toolbar label", () => {
@@ -845,9 +855,9 @@ describe("HtmlHistoryRenderer tooltips", () => {
     const headers = [...html.matchAll(/<th\b[^>]*>/g)].map((match) => match[0]);
 
     expect(headers).toHaveLength(4);
-    expect(headers.filter((tag) => !titleOf(tag))).toEqual([]);
-    expect(html).toMatch(/<span class="label" title="[^"]+">Base:<\/span>/);
-    expect(titleOf(tagById(html, "history-search"))).toContain("subject or hash");
+    expect(headers.filter((tag) => !tooltipOf(tag))).toEqual([]);
+    expect(html).toMatch(/<span class="label" data-tooltip="[^"]+">Base:<\/span>/);
+    expect(tooltipOf(tagById(html, "history-search"))).toContain("subject or hash");
   });
 
   it("classes each column header like its cells, so a narrow pane shrinks and hides both together", () => {
@@ -860,45 +870,45 @@ describe("HtmlHistoryRenderer tooltips", () => {
     const html = render();
     const row = rowHtml(html, MERGE);
 
-    expect(row).toContain('<td class="subject-cell" role="gridcell" title="Merge side">');
-    expect(row).toContain('<td class="author-cell" role="gridcell" title="Ada">');
-    expect(row).toContain('<td class="date-cell" role="gridcell" title="2026-03-04 05:06:07 +02:00">');
-    expect(row).toContain(`<td class="hash-cell" role="gridcell" title="${MERGE}">`);
-    expect(row).toContain(`<span class="commit-dot is-merge" title="Merge commit; parents: ${MIDDLE.slice(0, 8)}, ${SIDE.slice(0, 8)}"></span>`);
-    expect(rowHtml(html, SIDE)).toContain(`<span class="commit-dot" title="Parent: ${ROOT.slice(0, 8)}"></span>`);
-    expect(rowHtml(html, ROOT)).toContain('<span class="commit-dot" title="Root commit: no parents"></span>');
-    expect(row).toContain('<span class="ref-label ref-local" title="Local branch: main">main</span>');
-    expect(rowHtml(html, ROOT)).toContain('<span class="ref-label ref-tag" title="Tag: v1">v1</span>');
+    expect(row).toContain('<td class="subject-cell" role="gridcell" data-tooltip="Merge side">');
+    expect(row).toContain('<td class="author-cell" role="gridcell" data-tooltip="Ada">');
+    expect(row).toContain('<td class="date-cell" role="gridcell" data-tooltip="2026-03-04 05:06:07 +02:00">');
+    expect(row).toContain(`<td class="hash-cell" role="gridcell" data-tooltip="${MERGE}">`);
+    expect(row).toContain(`<span class="commit-dot is-merge" role="img" aria-label="Merge commit; parents: ${MIDDLE.slice(0, 8)}, ${SIDE.slice(0, 8)}" data-tooltip="Merge commit; parents: ${MIDDLE.slice(0, 8)}, ${SIDE.slice(0, 8)}"></span>`);
+    expect(rowHtml(html, SIDE)).toContain(`<span class="commit-dot" role="img" aria-label="Parent: ${ROOT.slice(0, 8)}" data-tooltip="Parent: ${ROOT.slice(0, 8)}"></span>`);
+    expect(rowHtml(html, ROOT)).toContain('<span class="commit-dot" role="img" aria-label="Root commit: no parents" data-tooltip="Root commit: no parents"></span>');
+    expect(row).toContain('<span class="ref-label ref-local" data-tooltip="Local branch: main">main</span>');
+    expect(rowHtml(html, ROOT)).toContain('<span class="ref-label ref-tag" data-tooltip="Tag: v1">v1</span>');
   });
 
   it("shows UTC dates with an explicit offset and unexpected dates as given", () => {
     const dated = (authoredDate: string): HistoryData => ({ ...history, commits: [{ ...commit(ROOT, "Initial", []), authoredDate }] });
 
-    expect(render({ history: dated("2026-03-04T05:06:07Z") }, { visibleOids: [ROOT] })).toContain('title="2026-03-04 05:06:07 +00:00"');
-    expect(render({ history: dated("yesterday") }, { visibleOids: [ROOT] })).toContain('<td class="date-cell" role="gridcell" title="yesterday">');
+    expect(render({ history: dated("2026-03-04T05:06:07Z") }, { visibleOids: [ROOT] })).toContain('data-tooltip="2026-03-04 05:06:07 +00:00"');
+    expect(render({ history: dated("yesterday") }, { visibleOids: [ROOT] })).toContain('<td class="date-cell" role="gridcell" data-tooltip="yesterday">');
   });
 
   it("names the full hashes, author and date in the commit details", () => {
     const html = render({}, { presentation: { search: "", branchChoice: null, branch: null, focusedOid: MERGE, rowLimit: HISTORY_PAGE_SIZE } });
     const details = html.slice(html.indexOf('<section id="history-details"'));
 
-    expect(details).toContain('<p class="details-subject" title="Merge side">');
-    expect(details).toContain(`<dd title="${MERGE}">`);
-    expect(details).toContain('<dd title="Ada">Ada</dd>');
-    expect(details).toContain('<dd title="2026-03-04 05:06:07 +02:00">');
-    expect(details).toContain(`<code title="${MIDDLE} Middle work">${MIDDLE.slice(0, 8)}</code>`);
+    expect(details).toContain('<p class="details-subject" data-tooltip="Merge side">');
+    expect(details).toContain(`<dd data-tooltip="${MERGE}">`);
+    expect(details).toContain('<dd data-tooltip="Ada">Ada</dd>');
+    expect(details).toContain('<dd data-tooltip="2026-03-04 05:06:07 +02:00">');
+    expect(details).toContain(`<code data-tooltip="${MIDDLE} Middle work">${MIDDLE.slice(0, 8)}</code>`);
   });
 
   it("says why Clear is disabled and what it does when enabled", () => {
-    expect(titleOf(tagById(render(), "history-clear-selection"))).toBe("Nothing to clear: no commits are selected");
-    expect(titleOf(tagById(render({ selectedOids: [MIDDLE] }), "history-clear-selection"))).toBe("Deselect every commit");
+    expect(tooltipOf(tagById(render(), "history-clear-selection"))).toBe("Nothing to clear: no commits are selected");
+    expect(tooltipOf(tagById(render({ selectedOids: [MIDDLE] }), "history-clear-selection"))).toBe("Deselect every commit");
   });
 
   it("says what Automatic does in its current state", () => {
     const pinned = render({ base: { kind: "pinned", oid: ROOT, label: "v1" } });
 
-    expect(titleOf(tagById(render(), "history-base-automatic"))).toMatch(/^The base is chosen automatically/);
-    expect(titleOf(tagById(pinned, "history-base-automatic"))).toMatch(/^Unpin the base/);
+    expect(tooltipOf(tagById(render(), "history-base-automatic"))).toMatch(/^The base is chosen automatically/);
+    expect(tooltipOf(tagById(pinned, "history-base-automatic"))).toMatch(/^Unpin the base/);
   });
 
   it("shows the base in full: pinned label, full hash and subject, or what Automatic resolved to", () => {
@@ -907,23 +917,23 @@ describe("HtmlHistoryRenderer tooltips", () => {
     const emptyTree = render({ selectedOids: [ROOT], comparison: readyWith({ base: { kind: "emptyTree" } }) });
     const index = render({ selectedOids: [MIDDLE], comparison: readyWith({ base: { kind: "index" } }) });
 
-    expect(titleOf(tagById(pinned, "history-base-current"))).toBe(`Pinned base: v1 ${ROOT} Initial`);
-    expect(titleOf(tagById(automatic, "history-base-current"))).toBe(`Automatic base: ${ROOT} Initial`);
-    expect(titleOf(tagById(emptyTree, "history-base-current"))).toMatch(/^Automatic base: the empty tree/);
-    expect(titleOf(tagById(index, "history-base-current"))).toBe("Automatic base: the staged content; the comparison starts from the index");
+    expect(tooltipOf(tagById(pinned, "history-base-current"))).toBe(`Pinned base: v1 ${ROOT} Initial`);
+    expect(tooltipOf(tagById(automatic, "history-base-current"))).toBe(`Automatic base: ${ROOT} Initial`);
+    expect(tooltipOf(tagById(emptyTree, "history-base-current"))).toMatch(/^Automatic base: the empty tree/);
+    expect(tooltipOf(tagById(index, "history-base-current"))).toBe("Automatic base: the staged content; the comparison starts from the index");
     expect(index).toContain("Automatic: index");
-    expect(titleOf(tagById(render(), "history-base-current"))).toMatch(/^Automatic base: the parent of the earliest selected commit, shown once/);
+    expect(tooltipOf(tagById(render(), "history-base-current"))).toMatch(/^Automatic base: the parent of the earliest selected commit, shown once/);
   });
 
   it("says no automatic base exists while the selection has several earliest commits", () => {
     const html = render({ selectedOids: [MIDDLE, SIDE], comparison: { kind: "needsBase", minimumOids: [MIDDLE, SIDE] } });
 
-    expect(titleOf(tagById(html, "history-base-current"))).toBe("Automatic base: none, as the selection has several earliest commits; pin a base");
+    expect(tooltipOf(tagById(html, "history-base-current"))).toBe("Automatic base: none, as the selection has several earliest commits; pin a base");
   });
 
   it("names the active repository, and says how to open one when there is none", () => {
-    expect(titleOf(tagById(render(), "history-repository"))).toBe("Repository whose history is shown: differ");
-    expect(titleOf(tagById(render({}, { repositories: [], activeRepositoryId: null }), "history-repository"))).toMatch(/^No Git repository is open/);
+    expect(tooltipOf(tagById(render(), "history-repository"))).toBe("Repository whose history is shown: differ");
+    expect(tooltipOf(tagById(render({}, { repositories: [], activeRepositoryId: null }), "history-repository"))).toMatch(/^No Git repository is open/);
   });
 
   it("shows each repository's path as its option's tooltip", () => {
@@ -939,8 +949,8 @@ describe("HtmlHistoryRenderer tooltips", () => {
     const html = render({ history: null }, { repositories, activeRepositoryId: null, visibleOids: [] });
 
     expect(html).toContain('<option value="" selected>Choose…</option><option value="repo-1" title="/work/alpha">alpha</option><option value="repo-2" title="/work/group/beta">group/beta</option>');
-    expect(titleOf(tagById(html, "history-repository"))).toBe("Choose the repository whose history to show");
-    expect(titleOf(tagById(html, "history-status"))).toBe("Choose a repository to show its history");
+    expect(tooltipOf(tagById(html, "history-repository"))).toBe("Choose the repository whose history to show");
+    expect(tooltipOf(tagById(html, "history-status"))).toBe("Choose a repository to show its history");
     expect(html).not.toContain("No commits match the filters");
     expect(publicState(html).repositoryId).toBeNull();
   });
@@ -948,15 +958,15 @@ describe("HtmlHistoryRenderer tooltips", () => {
   it("counts the selection and the selected commits the filters hide", () => {
     const html = render({ selectedOids: [MERGE, MIDDLE] }, { hiddenSelectedCount: 1 });
 
-    expect(titleOf(tagById(html, "history-selection-count"))).toMatch(/^2 commits selected\. Click selects one commit/);
-    expect(titleOf(tagById(html, "history-hidden-selected"))).toMatch(/^1 selected commit hidden by the search or branch filter/);
+    expect(tooltipOf(tagById(html, "history-selection-count"))).toMatch(/^2 commits selected\. Click selects one commit/);
+    expect(tooltipOf(tagById(html, "history-hidden-selected"))).toMatch(/^1 selected commit hidden by the search or branch filter/);
   });
 
   it("gives the status line its full text, without markup", () => {
     const html = render({ selectedOids: [MIDDLE, SIDE], comparison: { kind: "needsBase", minimumOids: [MIDDLE, SIDE] } });
 
-    expect(titleOf(tagById(html, "history-status"))).toBe(`The selection has several earliest commits (${MIDDLE.slice(0, 8)}, ${SIDE.slice(0, 8)}); pin a base to compare`);
-    expect(titleOf(tagById(render({ error: { operation: "load", message: "a <b> & \"c\"" } }), "history-status"))).toBe('Could not load history: a <b> & "c"');
+    expect(tooltipOf(tagById(html, "history-status"))).toBe(`The selection has several earliest commits (${MIDDLE.slice(0, 8)}, ${SIDE.slice(0, 8)}); pin a base to compare`);
+    expect(tooltipOf(tagById(render({ error: { operation: "load", message: "a <b> & \"c\"" } }), "history-status"))).toBe('Could not load history: a <b> & "c"');
   });
 
   it("names the chosen parent of a merge in full", () => {
@@ -964,7 +974,7 @@ describe("HtmlHistoryRenderer tooltips", () => {
     const html = render({ selectedOids: [MERGE], mainlines: [{ oid: MERGE, parentNumber: 2 }], comparison });
     const select = /<select class="mainline-select"[^>]*>/.exec(html)![0];
 
-    expect(titleOf(select)).toBe(`Merge ${MERGE.slice(0, 8)} is compared against parent 2: ${SIDE} Side work`);
-    expect(html).toContain(`<li data-oid="${MERGE}" title="${MERGE} Merge side">`);
+    expect(tooltipOf(select)).toBe(`Merge ${MERGE.slice(0, 8)} is compared against parent 2: ${SIDE} Side work`);
+    expect(html).toContain(`<li data-oid="${MERGE}" data-tooltip="${MERGE} Merge side">`);
   });
 });

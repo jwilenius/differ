@@ -195,21 +195,21 @@ describe("history branch filter", () => {
     const webview = open({ refs: BRANCHES, branch: { ref: "refs/heads/fix/bug", tipOid: C } });
     const input = webview.element("history-branch-input");
 
-    expect(input.title).toBe("Branch filter: fix/bug. Click or type to choose another branch; ↑/↓ move, Enter picks, Escape closes");
+    expect(input.dataset.tooltip).toBe("Branch filter: fix/bug. Click or type to choose another branch; ↑/↓ move, Enter picks, Escape closes");
     webview.click(input);
 
-    expect(webview.element("history-branch-list").querySelectorAll("li").map((option) => option.title))
+    expect(webview.element("history-branch-list").querySelectorAll("li").map((option) => option.dataset.tooltip))
       .toEqual(["All branches", "Checked out branch", "main", "feature/branch-filter", "fix/bug", "origin/main"]);
   });
 
   it("names a picked branch in the input's tooltip at once", () => {
     const webview = open({ refs: BRANCHES });
     const input = webview.element("history-branch-input");
-    expect(input.title).toMatch(/^Branch filter: All branches\./);
+    expect(input.dataset.tooltip).toMatch(/^Branch filter: All branches\./);
 
     webview.pickBranch("bug");
 
-    expect(input.title).toMatch(/^Branch filter: fix\/bug\./);
+    expect(input.dataset.tooltip).toMatch(/^Branch filter: fix\/bug\./);
   });
 
   it("restores the chosen branch's name when Escape closes the list on a query", () => {
@@ -375,14 +375,14 @@ describe("history branch filter", () => {
     it("says in its tooltip what a click does now", () => {
       const webview = open({ refs: BRANCHES });
       const toggle = webview.element("history-branch-local-only");
-      expect(toggle.title).toMatch(/^Show local branches only in the branch list/);
+      expect(toggle.dataset.tooltip).toMatch(/^Show local branches only in the branch list/);
 
       webview.click(toggle);
-      expect(toggle.title).toMatch(/^Showing local branches only in the branch list; click to list remote branches too/);
+      expect(toggle.dataset.tooltip).toMatch(/^Showing local branches only in the branch list; click to list remote branches too/);
       expect(toggle.getAttribute("aria-label")).toBe("Show local branches only");
 
       webview.click(toggle);
-      expect(toggle.title).toMatch(/^Show local branches only in the branch list/);
+      expect(toggle.dataset.tooltip).toMatch(/^Show local branches only in the branch list/);
     });
 
     it("leaves out remote branches while pressed, keeping All branches and Checked out branch", () => {
@@ -531,7 +531,7 @@ describe("history branch filter", () => {
 
       webview.receive(host.update({ refs: BRANCHES, branch: { ref: "refs/heads/main", tipOid: A }, revision: 8 }));
 
-      expect(webview.element("history-branch-input").title).toMatch(/^Branch filter: main\./);
+      expect(webview.element("history-branch-input").dataset.tooltip).toMatch(/^Branch filter: main\./);
     });
 
     it("keeps an open branch list, its query, active option and focus across an update", () => {

@@ -8,11 +8,17 @@ import { presentWorkingChangeIds } from "../model/historyWorkingChanges";
 import type { WorkingChangeSummary } from "../model/historyWorkingChanges";
 
 // A minimal DOM for running the history page's scripts in a VM context, the page as the renderer publishes it, and a
-// host sending it updates. Shared by the history client's tests and its branch filter's.
+// host sending it updates. Shared by the history client's tests and its branch filter's, and by the diff page's
+// tooltip tests, which load the diff page's scripts instead.
 
 const MEDIA = path.join(__dirname, "..", "..", "media");
 /** The scripts the page loads, in its order; they share one global scope. */
-const CLIENT_SOURCE = ["fuzzyMatch.js", "branchFilter.js", "tooltip.js", "history.js"].map((file) => fs.readFileSync(path.join(MEDIA, file), "utf8")).join("\n");
+const CLIENT_SOURCE = clientSource(["fuzzyMatch.js", "branchFilter.js", "tooltip.js", "history.js"]);
+
+/** The `media` scripts `files`, in that order, as one source sharing one global scope. */
+export function clientSource(files: readonly string[]): string {
+  return files.map((file) => fs.readFileSync(path.join(MEDIA, file), "utf8")).join("\n");
+}
 
 // ------------------------------------------------- minimal DOM fixture
 
@@ -38,6 +44,7 @@ interface EventInit {
   readonly data?: unknown;
   readonly clientX?: number;
   readonly clientY?: number;
+  readonly buttons?: number;
   readonly relatedTarget?: FakeElement | null;
 }
 
@@ -53,6 +60,7 @@ export class FakeEvent {
   readonly data: unknown;
   readonly clientX: number;
   readonly clientY: number;
+  readonly buttons: number;
   readonly relatedTarget: FakeElement | null;
 
   constructor(readonly type: string, readonly target: FakeElement, init: EventInit = {}) {
@@ -66,6 +74,7 @@ export class FakeEvent {
     this.data = init.data;
     this.clientX = init.clientX ?? 0;
     this.clientY = init.clientY ?? 0;
+    this.buttons = init.buttons ?? 0;
     this.relatedTarget = init.relatedTarget ?? null;
   }
 
@@ -480,6 +489,10 @@ class FakeDocument extends FakeElement {
   createElement(tagName: string): FakeElement {
     return new FakeElement(this, tagName.toUpperCase(), new Map());
   }
+
+  createElementNS(_namespace: string, tagName: string): FakeElement {
+    return this.createElement(tagName);
+  }
 }
 
 /** A panel 800 × 600 for the branch list to be placed in. */
@@ -544,6 +557,9 @@ export class FakeWebview {
   /** The client's global scope, so a test can wrap what one script exposes to the others. */
   globals!: Record<string, unknown>;
 
+  /** `source` is the page's scripts; the history page's unless given. */
+  constructor(private readonly source: string = CLIENT_SOURCE) {}
+
   load(html: string): this {
     this.document = parseDocument(html);
     this.window = new FakeWindow();
@@ -587,7 +603,7 @@ export class FakeWebview {
         }
       },
     };
-    vm.runInNewContext(CLIENT_SOURCE, this.globals);
+    vm.runInNewContext(this.source, this.globals);
     document.deliverMutations();
   }
 
@@ -665,8 +681,11 @@ export class FakeWebview {
     return event;
   }
 
-  /** Moves the pointer over `target`, or over nothing, at a point inside the panel. */
-  hover(target: FakeElement | null, point: { readonly clientX: number; readonly clientY: number } = { clientX: 10, clientY: 10 }): void {
+  /** Moves the pointer over `target`, or over nothing, at a point inside the panel; `buttons` held makes it a drag. */
+  hover(
+    target: FakeElement | null,
+    point: { readonly clientX: number; readonly clientY: number; readonly buttons?: number } = { clientX: 10, clientY: 10 },
+  ): void {
     this.document.pointed = target;
     const dispatcher = target ?? this.document;
     dispatcher.dispatch(new FakeEvent("pointermove", dispatcher, point));
@@ -824,6 +843,7 @@ function pageFor(publication: Publication): { readonly state: HistoryState; read
     fuzzyMatchScriptUri: "res://fuzzyMatch.js",
     branchFilterScriptUri: "res://branchFilter.js",
     tooltipScriptUri: "res://tooltip.js",
+    tooltipStyleUri: "res://tooltip.css",
     nonce: NONCE,
     repositories: [{ id: REPOSITORY_ID, name: "differ", path: "/work/differ" }, { id: OTHER_REPOSITORY_ID, name: "other", path: "/work/other" }],
     activeRepositoryId: repositoryId,

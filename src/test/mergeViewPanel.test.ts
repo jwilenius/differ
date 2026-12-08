@@ -116,6 +116,18 @@ describe("MergeViewPanel find", () => {
   });
 });
 
+describe("MergeViewPanel page", () => {
+  it("loads the shared tooltip script before the merge script, and its stylesheet", async () => {
+    divergeBranches(repo, ["f.txt"]);
+    mergeFeature(repo);
+
+    const { html } = await openPanel(fileDocument(path.join(repo, "f.txt")));
+
+    expect(html).toMatch(/src="[^"]*\/tooltip\.js"><\/script>\n<script nonce="[^"]+" src="[^"]*\/merge\.js">/);
+    expect(html).toMatch(/<link href="[^"]*\/tooltip\.css" rel="stylesheet">/);
+  });
+});
+
 describe("MergeViewPanel apply", () => {
   it("refuses to write or stage a file that became a symbolic link", async () => {
     divergeBranches(repo, ["f.txt"]);

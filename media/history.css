@@ -697,31 +697,6 @@ input::placeholder {
   overflow-wrap: anywhere;
 }
 
-/* --- tooltip (tooltip.js): drawn by the page, since native title tooltips are unreliable in macOS webviews --- */
-
-.history-tooltip {
-  position: fixed;
-  z-index: 20;
-  top: 0;
-  left: 0;
-  max-width: min(480px, calc(100vw - 8px));
-  /* A webview cannot draw outside its panel: text beyond a short panel's height is cut off. */
-  max-height: calc(100vh - 8px);
-  overflow: hidden;
-  padding: 4px 8px;
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-  line-height: 1.4;
-  font-family: var(--vscode-font-family, sans-serif);
-  font-size: var(--vscode-font-size, 13px);
-  color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground));
-  background: var(--vscode-editorHoverWidget-background, var(--vscode-editorWidget-background));
-  border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-widget-border, var(--divider)));
-  border-radius: 3px;
-  box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
-  pointer-events: none;
-}
-
 /* --- keyboard focus and high contrast --- */
 
 button:focus-visible,

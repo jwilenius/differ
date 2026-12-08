@@ -288,6 +288,8 @@ export class TwoWayDiffPanels implements vscode.Disposable {
         },
         geometryScriptUri: this.mediaUri(webview, "diffGeometry.js"),
         overviewRulerScriptUri: this.mediaUri(webview, "overviewRuler.js"),
+        tooltipScriptUri: this.mediaUri(webview, "tooltip.js"),
+        tooltipStyleUri: this.mediaUri(webview, "tooltip.css"),
         nonce: randomBytes(NONCE_BYTES).toString("base64"),
         cspSource: webview.cspSource,
         baseLabel: base.label,

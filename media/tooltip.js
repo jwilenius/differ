@@ -1,8 +1,8 @@
-// History panel tooltips. A native `title` tooltip in a webview is drawn by the operating system, and on macOS it shows
-// late, not at all while another app is in front, and not again after a click. The page therefore puts each
-// element's tooltip text in `data-tooltip`, and this script shows it in one element styled like VS Code's hover, the
-// same on every platform: after the hover delay under the pointer, or on keyboard focus. Screen readers hear the text
-// as each element's `aria-description`, as they heard its `title`.
+// Tooltips for the History, diff and merge pages. A native `title` tooltip in a webview is drawn by the operating system,
+// and on macOS it shows late, not at all while another app is in front, and not again after a click. A page therefore
+// puts each element's tooltip text in `data-tooltip`, and this script shows it in one element styled like VS Code's
+// hover, the same on every platform: after the hover delay under the pointer, or on keyboard focus. Screen readers hear
+// the text as each element's `aria-description`, as they heard its `title`.
 (function () {
   "use strict";
 
@@ -10,13 +10,14 @@
   const SHOW_DELAY_MS = 500;
   /** The space between the tooltip and its element, and the least kept from the panel's edges. */
   const GAP_PX = 4;
-  const TOOLTIP_ID = "history-tooltip";
+  /** The tooltip element's id and class. */
+  const TOOLTIP_NAME = "webview-tooltip";
   const TOOLTIP_SELECTOR = "[data-tooltip]";
   const ELEMENT_NODE = 1;
 
   const tooltip = document.createElement("div");
-  tooltip.id = TOOLTIP_ID;
-  tooltip.className = "history-tooltip";
+  tooltip.id = TOOLTIP_NAME;
+  tooltip.className = TOOLTIP_NAME;
   tooltip.setAttribute("role", "tooltip");
   tooltip.hidden = true;
   document.body.append(tooltip);
@@ -34,6 +35,14 @@
 
   // Disabled buttons receive no mouse events, but the pointer is hit-tested at document level wherever it moves.
   document.addEventListener("pointermove", (event) => {
+    // A drag, e.g. of the overview ruler (whose pointer capture hit-testing ignores) or a selection, shows no tooltips.
+    const isDragging = event.buttons > 0;
+    if (isDragging) {
+      if (source === "pointer") {
+        hide();
+      }
+      return;
+    }
     const hovered = tooltipTargetOf(document.elementFromPoint(event.clientX, event.clientY));
     if (!isDismissed(hovered)) {
       dismissed = null;

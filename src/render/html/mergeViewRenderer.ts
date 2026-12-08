@@ -178,23 +178,23 @@ function caretAttributes(caret: ResultPosition | null): string {
 function renderToolbar(input: MergeViewInput, context: MergeViewRenderContext): string {
   const hasPendingChanges = input.chunks.some((chunk) => !chunk.isResolved && chunk.tint !== "conflict");
   const nonConflicting = (scope: string, title: string, label: string): string =>
-    `<button class="tool text-only" data-non-conflicting="${scope}" title="${hasPendingChanges ? title : NOTHING_NON_CONFLICTING_TITLE}"${hasPendingChanges ? "" : " disabled"}>${label}</button>`;
+    `<button class="tool text-only" data-non-conflicting="${scope}" data-tooltip="${hasPendingChanges ? title : NOTHING_NON_CONFLICTING_TITLE}"${hasPendingChanges ? "" : " disabled"}>${label}</button>`;
   const swapWarning = context.isSidesSwapped
-    ? `<span class="warning" title="During a rebase git replays your commits onto the other branch, so the sides are reversed">⚠ Sides are reversed during a rebase</span>`
+    ? `<span class="warning" data-tooltip="During a rebase git replays your commits onto the other branch, so the sides are reversed">⚠ Sides are reversed during a rebase</span>`
     : "";
 
   return `<header class="toolbar">
   <span class="nav">
-    <button id="prev" class="tool" title="Previous Change (Shift+F7)" aria-label="Previous change">↑</button>
-    <button id="next" class="tool" title="Next Change (F7)" aria-label="Next change">↓</button>
+    <button id="prev" class="tool" data-tooltip="Previous Change (Shift+F7)" aria-label="Previous change">↑</button>
+    <button id="next" class="tool" data-tooltip="Next Change (F7)" aria-label="Next change">↓</button>
   </span>
   <span class="separator"></span>
-  <span class="label" title="${NON_CONFLICTING_LABEL_TITLE}">Apply non-conflicting changes:</span>
+  <span class="label" data-tooltip="${NON_CONFLICTING_LABEL_TITLE}">Apply non-conflicting changes:</span>
   ${nonConflicting("left", "Apply non-conflicting changes from the left side", "» Left")}
   ${nonConflicting("all", "Apply all non-conflicting changes", "»« All")}
   ${nonConflicting("right", "Apply non-conflicting changes from the right side", "« Right")}
   ${swapWarning}
-  <span class="status" title="${tallyTooltip(input.tally)}">${statusText(input.tally)}</span>
+  <span class="status" data-tooltip="${tallyTooltip(input.tally)}">${statusText(input.tally)}</span>
 </header>`;
 }
 
@@ -221,14 +221,14 @@ function plural(count: number, noun: string): string {
 function renderSideHeader(side: MergeSide, label: string): string {
   const arrow = side === "left" ? "»" : "«";
   const title = `The ${side} side, read-only: changes from ${label}. ${arrow} in its gutter applies a change to the result, × ignores it`;
-  const lock = `<span class="lock" role="img" aria-label="Read-only" title="${LOCK_TITLE}">${LOCK_ICON}</span>`;
-  return `<div class="pane-header pane-${side}" title="${escapeHtml(title)}">${lock}<span>Changes from <b>${escapeHtml(label)}</b></span></div>`;
+  const lock = `<span class="lock" role="img" aria-label="Read-only" data-tooltip="${LOCK_TITLE}">${LOCK_ICON}</span>`;
+  return `<div class="pane-header pane-${side}" data-tooltip="${escapeHtml(title)}">${lock}<span>Changes from <b>${escapeHtml(label)}</b></span></div>`;
 }
 
 /** The tooltip shows the full path, which the header may cut short. */
 function renderResultHeader(resultPath: string): string {
   const title = `The result, editable: ${resultPath}\nApply writes it to this file`;
-  return `<div class="pane-header pane-result" title="${escapeHtml(title)}"><b>Result</b><span class="path">${escapeHtml(resultPath)}</span></div>`;
+  return `<div class="pane-header pane-result" data-tooltip="${escapeHtml(title)}"><b>Result</b><span class="path">${escapeHtml(resultPath)}</span></div>`;
 }
 
 function renderFooter(tally: MergeTally, context: MergeViewRenderContext): string {
@@ -239,11 +239,11 @@ function renderFooter(tally: MergeTally, context: MergeViewRenderContext): strin
   const acceptTitle = (side: MergeSide, label: string): string =>
     escapeHtml(`Replace the whole result with the ${side} side (${label}), discarding edits and resolving every change`);
   return `<footer class="footer">
-  <button class="button" data-accept="left" title="${acceptTitle("left", context.leftLabel)}">Accept Left</button>
-  <button class="button" data-accept="right" title="${acceptTitle("right", context.rightLabel)}">Accept Right</button>
+  <button class="button" data-accept="left" data-tooltip="${acceptTitle("left", context.leftLabel)}">Accept Left</button>
+  <button class="button" data-accept="right" data-tooltip="${acceptTitle("right", context.rightLabel)}">Accept Right</button>
   <span class="spacer"></span>
-  <button class="button" id="cancel" title="${CANCEL_TITLE}">Cancel</button>
-  <button class="button primary" id="apply" title="${applyTitle}">Apply</button>
+  <button class="button" id="cancel" data-tooltip="${CANCEL_TITLE}">Cancel</button>
+  <button class="button primary" id="apply" data-tooltip="${applyTitle}">Apply</button>
 </footer>`;
 }
 
@@ -347,7 +347,7 @@ function renderLine(layout: PaneLayout, index: number): string {
     gapAfter ? `gap-after gap-${gapAfter}` : "",
   ].filter(Boolean).join(" ");
   const code = lineMarkup(layout, index).html;
-  const number = `<span class="num" title="Line ${index + 1}">${index + 1}</span>`;
+  const number = `<span class="num" data-tooltip="Line ${index + 1}">${index + 1}</span>`;
 
   switch (layout.pane) {
     case "left":
@@ -367,7 +367,7 @@ function renderActions(layout: PaneLayout, line: number): string {
 
 function renderChunkActions(side: Pane, action: ChunkAction): string {
   const { chunk, subject } = action;
-  const apply = `<button class="act apply" data-chunk="${chunk}" data-side="${side}" data-action="apply" title="Accept ${subject}: apply it to the result" aria-label="Accept ${subject}">${side === "left" ? "»" : "«"}</button>`;
-  const ignore = `<button class="act ignore" data-chunk="${chunk}" data-side="${side}" data-action="ignore" title="Ignore ${subject}: leave the result as it is" aria-label="Ignore ${subject}">×</button>`;
+  const apply = `<button class="act apply" data-chunk="${chunk}" data-side="${side}" data-action="apply" data-tooltip="Accept ${subject}: apply it to the result" aria-label="Accept ${subject}">${side === "left" ? "»" : "«"}</button>`;
+  const ignore = `<button class="act ignore" data-chunk="${chunk}" data-side="${side}" data-action="ignore" data-tooltip="Ignore ${subject}: leave the result as it is" aria-label="Ignore ${subject}">×</button>`;
   return side === "left" ? ignore + apply : apply + ignore;
 }

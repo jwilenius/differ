@@ -226,7 +226,7 @@
   function showFileStep(direction, hint, isOpening) {
     endFileStep();
     fileStepHint.textContent = hint.text;
-    fileStepHint.title = hint.title;
+    fileStepHint.dataset.tooltip = hint.tooltip;
     const timer = isOpening ? null : setTimeout(endFileStep, FILE_STEP_WINDOW_MS);
     fileStep = { direction, isOpening, timer };
   }
@@ -234,7 +234,7 @@
   /** Shown while the host reads the files that way for one it can open. */
   function openingHintOf(direction) {
     const which = direction > 0 ? "next" : "previous";
-    return { text: `Opening the ${which} file…`, title: `Reading the ${which} files of the Changed files list for one with differences to show` };
+    return { text: `Opening the ${which} file…`, tooltip: `Reading the ${which} files of the Changed files list for one with differences to show` };
   }
 
   /** The hint's text, and its tooltip, which says what pressing the key again does. */
@@ -243,12 +243,12 @@
     const hasFile = hasFileTowards(direction);
     if (direction > 0) {
       return hasFile
-        ? { text: "Press F7 again to go to the next file", title: `Press F7 again within ${seconds} seconds to open the next file of the Changed files list at its first difference` }
-        : { text: "No more files", title: "No later file of the Changed files list has differences to show" };
+        ? { text: "Press F7 again to go to the next file", tooltip: `Press F7 again within ${seconds} seconds to open the next file of the Changed files list at its first difference` }
+        : { text: "No more files", tooltip: "No later file of the Changed files list has differences to show" };
     }
     return hasFile
-      ? { text: "Press Shift+F7 again to go to the previous file", title: `Press Shift+F7 again within ${seconds} seconds to open the previous file of the Changed files list at its last difference` }
-      : { text: "No previous files", title: "No earlier file of the Changed files list has differences to show" };
+      ? { text: "Press Shift+F7 again to go to the previous file", tooltip: `Press Shift+F7 again within ${seconds} seconds to open the previous file of the Changed files list at its last difference` }
+      : { text: "No previous files", tooltip: "No earlier file of the Changed files list has differences to show" };
   }
 
   /** Moving within the file ends an offer; a step being opened keeps its hint until the host answers. */
@@ -266,7 +266,7 @@
     clearTimeout(fileStep.timer);
     fileStep = null;
     fileStepHint.textContent = "";
-    fileStepHint.title = "";
+    delete fileStepHint.dataset.tooltip;
   }
 
   /**
@@ -353,7 +353,7 @@
     const count = data.blocks.length;
     const isMarked = currentIndex !== -1;
     currentNumber.textContent = isMarked ? String(currentIndex + 1) : NO_CURRENT_NUMBER;
-    status.title = isMarked
+    status.dataset.tooltip = isMarked
       ? `Difference ${currentIndex + 1} of ${count} is marked; F7 / Shift+F7 or ↓/↑ go to the next / previous`
       : `${count} difference${count === 1 ? "" : "s"}, none marked since the view was redrawn; F7 or ↓ goes to the next`;
   }
@@ -557,7 +557,7 @@
   for (const button of [document.getElementById("prev"), document.getElementById("next")]) {
     button.disabled = data.blocks.length === 0;
     if (button.disabled) {
-      button.title = "No differences to go to";
+      button.dataset.tooltip = "No differences to go to";
     }
   }
   const saved = vscode.getState();

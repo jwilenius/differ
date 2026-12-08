@@ -12,8 +12,8 @@ const CONTEXT: MergeViewRenderContext = {
   nonce: "abcdefghijklmnop0123",
   cspSource: "https://res",
   title: "Merge: a.ts",
-  styleUris: ["https://res/diff.css", "https://res/merge.css"],
-  scriptUris: ["https://res/diffGeometry.js", "https://res/mergeLines.js", "https://res/overviewRuler.js", "https://res/merge.js"],
+  styleUris: ["https://res/diff.css", "https://res/merge.css", "https://res/tooltip.css"],
+  scriptUris: ["https://res/diffGeometry.js", "https://res/mergeLines.js", "https://res/overviewRuler.js", "https://res/tooltip.js", "https://res/merge.js"],
   leftLabel: "main",
   rightLabel: "feature/<sku>",
   resultPath: "src/a.ts",
@@ -106,7 +106,7 @@ describe("HtmlMergeViewRenderer", () => {
     const html = render(startMerge(BASE, LEFT, RIGHT));
 
     expect(html.match(/<div class="strip-header"><\/div>/g)).toHaveLength(3);
-    expect(html).toMatch(/<div class="overview" id="overview" aria-hidden="true" title="[^"]+"><\/div>\n<\/main>/);
+    expect(html).toMatch(/<div class="overview" id="overview" aria-hidden="true" data-tooltip="[^"]+"><\/div>\n<\/main>/);
   });
 
   it("draws an addition's empty range in the result as a gap after the last line", () => {
@@ -140,7 +140,7 @@ describe("HtmlMergeViewRenderer", () => {
 
     expect(html).toContain("0 changes. 1 conflict.");
     expect(html).toMatch(/data-non-conflicting="all"[^>]* disabled>/);
-    expect(html).toMatch(/data-non-conflicting="all" title="Nothing to apply: no non-conflicting change is pending" disabled>/);
+    expect(html).toMatch(/data-non-conflicting="all" data-tooltip="Nothing to apply: no non-conflicting change is pending" disabled>/);
   });
 
   it("warns when the sides are swapped", () => {
@@ -215,12 +215,12 @@ describe("HtmlMergeViewRenderer", () => {
       const button = (chunk: number, side: string, action: string): RegExp =>
         new RegExp(`data-chunk="${chunk}" data-side="${side}" data-action="${action}"`);
 
-      expect(attributeOf(html, button(1, "left", "apply"), "title")).toBe("Accept left change 1: apply it to the result");
+      expect(attributeOf(html, button(1, "left", "apply"), "data-tooltip")).toBe("Accept left change 1: apply it to the result");
       expect(attributeOf(html, button(1, "left", "apply"), "aria-label")).toBe("Accept left change 1");
-      expect(attributeOf(html, button(1, "left", "ignore"), "title")).toBe("Ignore left change 1: leave the result as it is");
+      expect(attributeOf(html, button(1, "left", "ignore"), "data-tooltip")).toBe("Ignore left change 1: leave the result as it is");
       expect(attributeOf(html, button(1, "left", "ignore"), "aria-label")).toBe("Ignore left change 1");
       expect(attributeOf(html, button(2, "right", "apply"), "aria-label")).toBe("Accept right change 2");
-      expect(attributeOf(html, button(0, "right", "apply"), "title")).toBe("Accept the right side of conflict 1: apply it to the result");
+      expect(attributeOf(html, button(0, "right", "apply"), "data-tooltip")).toBe("Accept the right side of conflict 1: apply it to the result");
       expect(attributeOf(html, button(0, "left", "ignore"), "aria-label")).toBe("Ignore the left side of conflict 1");
     });
 
@@ -234,10 +234,10 @@ describe("HtmlMergeViewRenderer", () => {
       const pending = render(startMerge(BASE, LEFT, RIGHT));
       const done = render(acceptSide(startMerge(BASE, LEFT, RIGHT), "left"));
 
-      expect(attributeOf(pending, /class="status"/, "title")).toBe(
+      expect(attributeOf(pending, /class="status"/, "data-tooltip")).toBe(
         "Still to resolve: 2 changes, blocks only one side changed or both changed alike, and 1 conflict, blocks both sides changed differently",
       );
-      expect(attributeOf(done, /class="status"/, "title")).toBe("Every change and conflict has been applied or ignored");
+      expect(attributeOf(done, /class="status"/, "data-tooltip")).toBe("Every change and conflict has been applied or ignored");
     });
 
     it("names a block both sides changed alike a change, not a conflict", () => {
@@ -250,24 +250,24 @@ describe("HtmlMergeViewRenderer", () => {
     it("explains the non-conflicting label and buttons", () => {
       const html = render(startMerge(BASE, LEFT, RIGHT));
 
-      expect(attributeOf(html, /class="label"/, "title")).toBe(
+      expect(attributeOf(html, /class="label"/, "data-tooltip")).toBe(
         "Apply every pending change that does not conflict, from the left side, the right side or both",
       );
-      expect(attributeOf(html, /data-non-conflicting="left"/, "title")).toBe("Apply non-conflicting changes from the left side");
+      expect(attributeOf(html, /data-non-conflicting="left"/, "data-tooltip")).toBe("Apply non-conflicting changes from the left side");
     });
 
     it("marks each side read-only and names its label, and shows the result's full path", () => {
       const html = render(startMerge(BASE, LEFT, RIGHT), { resultPath: "src/deeply/nested/a.ts" });
 
-      expect(attributeOf(html, /class="pane-header pane-left"/, "title")).toBe(
+      expect(attributeOf(html, /class="pane-header pane-left"/, "data-tooltip")).toBe(
         "The left side, read-only: changes from main. » in its gutter applies a change to the result, × ignores it",
       );
-      expect(attributeOf(html, /class="pane-header pane-right"/, "title")).toBe(
+      expect(attributeOf(html, /class="pane-header pane-right"/, "data-tooltip")).toBe(
         "The right side, read-only: changes from feature/<sku>. « in its gutter applies a change to the result, × ignores it",
       );
       expect(attributeOf(html, /class="lock"/, "aria-label")).toBe("Read-only");
-      expect(attributeOf(html, /class="lock"/, "title")).toBe("Read-only: only the result can be edited");
-      expect(attributeOf(html, /class="pane-header pane-result"/, "title")).toBe(
+      expect(attributeOf(html, /class="lock"/, "data-tooltip")).toBe("Read-only: only the result can be edited");
+      expect(attributeOf(html, /class="pane-header pane-result"/, "data-tooltip")).toBe(
         "The result, editable: src/deeply/nested/a.ts\nApply writes it to this file",
       );
     });
@@ -275,39 +275,61 @@ describe("HtmlMergeViewRenderer", () => {
     it("escapes the result's path in its tooltip", () => {
       const html = render(startMerge(BASE, LEFT, RIGHT), { resultPath: 'a"<b>&.ts' });
 
-      expect(html).toContain('title="The result, editable: a&quot;&lt;b&gt;&amp;.ts\nApply writes it to this file"');
+      expect(html).toContain('data-tooltip="The result, editable: a&quot;&lt;b&gt;&amp;.ts\nApply writes it to this file"');
     });
 
     it("says what each footer button does, and whether Apply stages the file", () => {
       const pending = render(startMerge(BASE, LEFT, RIGHT));
       const done = render(acceptSide(startMerge(BASE, LEFT, RIGHT), "left"));
 
-      expect(attributeOf(pending, /data-accept="left"/, "title")).toBe(
+      expect(attributeOf(pending, /data-accept="left"/, "data-tooltip")).toBe(
         "Replace the whole result with the left side (main), discarding edits and resolving every change",
       );
-      expect(attributeOf(pending, /data-accept="right"/, "title")).toBe(
+      expect(attributeOf(pending, /data-accept="right"/, "data-tooltip")).toBe(
         "Replace the whole result with the right side (feature/<sku>), discarding edits and resolving every change",
       );
-      expect(attributeOf(pending, /id="cancel"/, "title")).toBe("Close without writing the file; asks first when the merge view has changes");
-      expect(attributeOf(pending, /id="apply"/, "title")).toBe(
+      expect(attributeOf(pending, /id="cancel"/, "data-tooltip")).toBe("Close without writing the file; asks first when the merge view has changes");
+      expect(attributeOf(pending, /id="apply"/, "data-tooltip")).toBe(
         "Write the result to the file and save it, then close; asks first while changes are unresolved, and does not stage the file",
       );
-      expect(attributeOf(done, /id="apply"/, "title")).toBe("Write the result to the file, save it and stage it (git add), then close");
+      expect(attributeOf(done, /id="apply"/, "data-tooltip")).toBe("Write the result to the file, save it and stage it (git add), then close");
     });
 
     it("numbers every line in its tooltip", () => {
       const html = render(startMerge(BASE, LEFT, RIGHT));
 
       for (const pane of ["left", "result", "right"]) {
-        expect(paneLines(html, pane)[2]).toContain('<span class="num" title="Line 3">3</span>');
+        expect(paneLines(html, pane)[2]).toContain('<span class="num" data-tooltip="Line 3">3</span>');
       }
     });
 
-    it("gives every button a tooltip", () => {
+    it("gives every button, pane header and line number a tooltip", () => {
       const html = render(startMerge(BASE, LEFT, RIGHT));
-      const untitled = [...html.matchAll(/<button\b[^>]*>/g)].map((match) => match[0]).filter((tag) => !/ title="[^"]+"/.test(tag));
+      const controls = [...html.matchAll(/<(?:button|div class="pane-header|span class="(?:num|lock|label|status))\b[^>]*>/g)].map((match) => match[0]);
+      const withoutTooltip = controls.filter((tag) => !/ data-tooltip="[^"]+"/.test(tag));
 
-      expect(untitled).toEqual([]);
+      expect(controls.length).toBeGreaterThan(30);
+      expect(withoutTooltip).toEqual([]);
+    });
+
+    it("warns about the swapped sides with a tooltip that explains why", () => {
+      const html = render(startMerge(BASE, LEFT, RIGHT), { isSidesSwapped: true });
+
+      expect(attributeOf(html, /class="warning"/, "data-tooltip")).toBe(
+        "During a rebase git replays your commits onto the other branch, so the sides are reversed",
+      );
+    });
+
+    it("leaves no native title tooltip, which macOS webviews show unreliably", () => {
+      const pages = [
+        render(startMerge(BASE, LEFT, RIGHT), { isSidesSwapped: true }),
+        render(acceptSide(startMerge(BASE, LEFT, RIGHT), "left")),
+        render(applySide(applySide(startMerge(BASE, LEFT, RIGHT), 1, "left"), 2, "right")),
+      ];
+
+      for (const html of pages) {
+        expect(html).not.toMatch(/\stitle=/);
+      }
     });
   });
 });

@@ -18,6 +18,10 @@ export interface TwoWayDiffRenderContext {
   readonly geometryScriptUri: string;
   /** `overviewRuler.js`, which the client script needs loaded first. */
   readonly overviewRulerScriptUri: string;
+  /** `tooltip.js`, which draws the `data-tooltip` tooltips in the page. */
+  readonly tooltipScriptUri: string;
+  /** `tooltip.css`, which styles those tooltips. */
+  readonly tooltipStyleUri: string;
   readonly nonce: string;
   readonly cspSource: string;
   readonly baseLabel: string;
@@ -122,6 +126,7 @@ export class HtmlTwoWayDiffRenderer {
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="${escapeHtml(csp)}">
 <link href="${escapeHtml(assets.styleUri)}" rel="stylesheet">
+<link href="${escapeHtml(context.tooltipStyleUri)}" rel="stylesheet">
 <style nonce="${nonce}">${renderTokenStyles(input.baseHighlight.styles, "base")}${renderTokenStyles(input.resultHighlight.styles, "result")}</style>
 <title>${escapeHtml(context.title)}</title>
 </head>
@@ -140,6 +145,7 @@ ${renderOverviewRuler()}
 <div id="file-step" class="file-step" role="status" aria-live="polite"></div>
 <script nonce="${nonce}" src="${escapeHtml(context.geometryScriptUri)}"></script>
 <script nonce="${nonce}" src="${escapeHtml(context.overviewRulerScriptUri)}"></script>
+<script nonce="${nonce}" src="${escapeHtml(context.tooltipScriptUri)}"></script>
 <script nonce="${nonce}" src="${escapeHtml(assets.scriptUri)}"></script>
 </body>
 </html>`;
@@ -170,12 +176,12 @@ function renderNavigationData(context: TwoWayDiffRenderContext): string {
 function renderToolbar(diff: TwoWayDiff, startAt: StartChange): string {
   return `<header class="toolbar">
   <span class="nav">
-    <button id="prev" class="tool" title="Previous Difference (Shift+F7)" aria-label="Previous difference">↑</button>
-    <button id="next" class="tool" title="Next Difference (F7)" aria-label="Next difference">↓</button>
+    <button id="prev" class="tool" data-tooltip="Previous Difference (Shift+F7)" aria-label="Previous difference">↑</button>
+    <button id="next" class="tool" data-tooltip="Next Difference (F7)" aria-label="Next difference">↓</button>
   </span>
-  <label class="wrap-toggle" title="Wrap long lines to the pane width on both sides, keeping the sides aligned"><input type="checkbox" id="wrap-lines"> Wrap lines</label>
-  <span id="status" class="status" role="status" aria-live="polite" title="${describeStatus(diff.blocks.length, startAt)}">${renderStatus(diff.blocks.length, startAt)}</span>
-  <button id="open-native" class="tool text" title="Show this comparison in VS Code's built-in diff editor">Open in VS Code diff</button>
+  <label class="wrap-toggle" data-tooltip="Wrap long lines to the pane width on both sides, keeping the sides aligned"><input type="checkbox" id="wrap-lines"> Wrap lines</label>
+  <span id="status" class="status" role="status" aria-live="polite" data-tooltip="${describeStatus(diff.blocks.length, startAt)}">${renderStatus(diff.blocks.length, startAt)}</span>
+  <button id="open-native" class="tool text" data-tooltip="Show this comparison in VS Code's built-in diff editor">Open in VS Code diff</button>
 </header>`;
 }
 
@@ -200,7 +206,7 @@ function describeStatus(count: number, startAt: StartChange): string {
 /** The tooltip names the side and shows the full path, which the header may cut short. */
 function renderHeader(side: PaneSide, label: string, filePath: string): string {
   const title = `${SIDE_NAMES[side]}: ${label}\n${filePath}`;
-  return `<div class="pane-header pane-${side}" title="${escapeHtml(title)}"><b>${escapeHtml(label)}</b><span class="path">${escapeHtml(filePath)}</span></div>`;
+  return `<div class="pane-header pane-${side}" data-tooltip="${escapeHtml(title)}"><b>${escapeHtml(label)}</b><span class="path">${escapeHtml(filePath)}</span></div>`;
 }
 
 function createPane(side: PaneSide, text: string, highlight: HighlightedText, diff: TwoWayDiff): PaneInput {
@@ -249,7 +255,7 @@ function renderLine(pane: PaneInput, rawText: string, index: number): string {
   ].filter(Boolean).join(" ");
   const code = renderCode(text, pane.highlight.lines[index] ?? [], pane.words.get(index) ?? [], pane.side);
   // diff.css draws the number, which keeps it out of the page text that VS Code's find widget searches.
-  const number = `<span class="num" data-number="${index + 1}" title="${describeLine(index + 1, difference, pane.differenceCount)}"></span>`;
+  const number = `<span class="num" data-number="${index + 1}" data-tooltip="${describeLine(index + 1, difference, pane.differenceCount)}"></span>`;
   const content = pane.side === "base" ? `<span class="code">${code}</span>${number}` : `${number}<span class="code">${code}</span>`;
 
   return `<div class="${classes}">${content}</div>`;

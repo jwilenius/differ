@@ -1,6 +1,6 @@
 import { branchFilterRef, CHECKED_OUT_BRANCH } from "../../model/historyBranchFilter";
 import type { BranchFilter } from "../../model/historyBranchFilter";
-import { describeResolvedBase, shortHash as abbreviate } from "../../model/historyLabels";
+import { changedFilePath, describeResolvedBase, shortHash as abbreviate } from "../../model/historyLabels";
 import type {
   ComparisonFile,
   ComparisonResult,
@@ -29,6 +29,8 @@ import { escapeHtml, type WebviewAssets } from "./webviewMarkup";
 
 /** Rows rendered initially and added by each Load more. */
 export const HISTORY_PAGE_SIZE = 200;
+/** `webviewSection` context key of a changed file row; the manifest shows its Copy Path menu items there. */
+export const CHANGED_FILE_MENU_SECTION = "changedFile";
 
 export interface HistoryRepositoryOption {
   /** Opaque host-issued ID; never a path. */
@@ -889,16 +891,18 @@ function renderFileList(snapshotId: string, files: readonly ComparisonFile[]): s
 
 function renderFileButton(snapshotId: string, file: ComparisonFile): string {
   const status = FILE_STATUS_LABELS[file.status];
-  const path = file.result?.path ?? file.base?.path ?? "";
+  const path = changedFilePath(file);
   const oldPath = file.base?.path ?? "";
   const isRenamed = file.status === "renamed";
   const details = describeFileDetails(file);
   const origin = isRenamed ? ` <span class="file-origin">← ${escapeHtml(oldPath)}</span>` : "";
   const meta = details.length > 0 ? ` <span class="file-meta">${escapeHtml(details.join("; "))}</span>` : "";
   const label = isRenamed ? `${status.name}: ${oldPath} → ${path}` : `${status.name}: ${path}`;
-  const title = [label, ...details, "Double-click or press Enter to open its diff"].join("\n");
+  const title = [label, ...details, "Double-click or press Enter to open its diff; right-click to copy its path"].join("\n");
+  // VS Code passes these keys to the Copy Path menu items and drops its Cut/Copy/Paste items, which copy nothing from a row.
+  const menuContext = { webviewSection: CHANGED_FILE_MENU_SECTION, snapshotId, fileId: file.id, preventDefaultContextMenuItems: true };
 
-  return `<button class="file-row status-${file.status}" data-snapshot-id="${escapeHtml(snapshotId)}" data-file-id="${escapeHtml(file.id)}" aria-label="${escapeHtml(label)}" data-tooltip="${escapeHtml(title)}">`
+  return `<button class="file-row status-${file.status}" data-snapshot-id="${escapeHtml(snapshotId)}" data-file-id="${escapeHtml(file.id)}" aria-label="${escapeHtml(label)}" data-tooltip="${escapeHtml(title)}" data-vscode-context="${escapeHtml(JSON.stringify(menuContext))}">`
     + `<span class="file-status" aria-hidden="true">${status.letter}</span> <span class="file-path">${escapeHtml(path)}</span>${origin}${meta}</button>`;
 }
 

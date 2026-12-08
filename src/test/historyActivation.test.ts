@@ -68,6 +68,8 @@ describe("extension activation", () => {
     expect([...vscodeMock.webviewViewProviders.keys()]).toEqual(["jwDiffer.history"]);
     expect([...vscodeMock.contentProviders.keys()].sort()).toEqual(["jw-differ-file-name", "jw-differ-history"]);
     expect([...vscodeMock.commands.keys()].sort()).toEqual([
+      "jwDiffer.copyHistoryFilePath",
+      "jwDiffer.copyHistoryFileRelativePath",
       "jwDiffer.cycleHighlightSelectedChanges",
       "jwDiffer.openHistory",
       "jwDiffer.openMergeView",
@@ -153,6 +155,16 @@ describe("extension activation", () => {
     expect(paletteHistory).toEqual([{ command: "jwDiffer.openHistory" }, { command: "jwDiffer.refreshHistory" }]);
     expect(menus["editor/title"]).toEqual([
       { command: "jwDiffer.openMergeView", when: "jwDiffer.hasConflicts", group: "navigation" },
+    ]);
+    const changedFileRow = "webviewId == 'jwDiffer.history' && webviewSection == 'changedFile'";
+    expect(menus["webview/context"]).toEqual([
+      { command: "jwDiffer.copyHistoryFilePath", when: changedFileRow, group: "copy@1" },
+      { command: "jwDiffer.copyHistoryFileRelativePath", when: changedFileRow, group: "copy@2" },
+    ]);
+    const paletteCopy = menus.commandPalette.filter((entry) => entry.command.startsWith("jwDiffer.copyHistory"));
+    expect(paletteCopy).toEqual([
+      { command: "jwDiffer.copyHistoryFilePath", when: "false" },
+      { command: "jwDiffer.copyHistoryFileRelativePath", when: "false" },
     ]);
     expect(manifest.activationEvents).toContain("onStartupFinished");
   });

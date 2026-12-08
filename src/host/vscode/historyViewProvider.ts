@@ -8,8 +8,8 @@ import type { BranchCommits, BranchCommitsLookup, SelectBranchAction } from "../
 import { CHECKED_OUT_BRANCH, isPickedBranch, resolveBranchChoice } from "../../model/historyBranchFilter";
 import type { BranchFilter } from "../../model/historyBranchFilter";
 import { HistoryController } from "../../model/historyController";
-import { shortHash } from "../../model/historyLabels";
-import type { HistoryData, HistoryRepository, HistoryState } from "../../model/historyTypes";
+import { changedFilePath, shortHash } from "../../model/historyLabels";
+import type { ComparisonFile, HistoryData, HistoryRepository, HistoryState, ReadyResult } from "../../model/historyTypes";
 import {
   isWorkingChangeId,
   presentWorkingChangeIds,
@@ -30,7 +30,7 @@ import type {
 import { GitIndexWatchers } from "./gitIndexWatchers";
 import { COMPARISON_CHANGED_MESSAGE } from "./historyDiffProvider";
 import type { HistoryFileOpener } from "./historyDiffProvider";
-import { parseHistoryMessage } from "./historyMessages";
+import { parseChangedFileMenuTarget, parseHistoryMessage } from "./historyMessages";
 import type { HistoryMessage } from "./historyMessages";
 import {
   candidateDirectories,
@@ -60,6 +60,11 @@ export const MAX_COMMITS_SETTING = "historyMaxCommits";
 export const DEFAULT_MAX_COMMITS = 20_000;
 /** Matches the manifest's `minimum`, which VS Code does not enforce on hand-edited settings. */
 export const MIN_MAX_COMMITS = 100;
+/** Shown when a changed file's Copy Path menu item was picked on a list that a newer comparison has since replaced. */
+export const COPY_COMPARISON_CHANGED_MESSAGE = "This comparison has changed; copy the path again from the updated list.";
+
+/** How a changed file's path is copied: joined to the repository root, or relative to it as the list shows it. */
+export type CopiedPathForm = "absolute" | "relative";
 
 const NONCE_BYTES = 18;
 const NO_REPOSITORY_FOUND = "No Git repository found in this workspace. Use Open… to choose a repository folder.";
@@ -114,6 +119,13 @@ interface BranchCommitsEntry {
   readonly lookup: BranchCommitsLookup;
   /** Cancels the read while `lookup` is reading. */
   readonly reading: AbortController;
+}
+
+/** A file of the comparison the page shows, with the session and comparison it belongs to. */
+interface PublishedFile {
+  readonly session: HistorySession;
+  readonly comparison: ReadyResult;
+  readonly file: ComparisonFile;
 }
 
 /** What the last publication showed, so intents computed from it can be checked. */
@@ -268,6 +280,21 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider {
     const previous = this.active;
     // A session that discovery activates loads then; the active one reloads without waiting for the folder scan.
     await Promise.all([this.discoverRepositories(), previous && this.load(previous)]);
+  }
+
+  /**
+   * Copies the path of the changed file whose context menu item was picked;
+   * `target` is the context VS Code passes, which has no row when the command runs from elsewhere.
+   */
+  async copyFilePath(target: unknown, form: CopiedPathForm): Promise<void> {
+    const row = parseChangedFileMenuTarget(target);
+    const found = row && this.publishedFile(row.snapshotId, row.fileId, COPY_COMPARISON_CHANGED_MESSAGE);
+    if (!found) {
+      return;
+    }
+    const shownPath = changedFilePath(found.file);
+    const copied = form === "absolute" ? path.join(found.session.root, shownPath) : path.normalize(shownPath);
+    await vscode.env.clipboard.writeText(copied);
   }
 
   /** Cancels all work, then waits until every adapter has removed its private files. */
@@ -596,20 +623,11 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider {
   }
 
   private async openFile(snapshotId: string, fileId: string): Promise<void> {
-    const session = this.publishedSession();
-    const comparison = session?.controller.getState().comparison;
-    if (!session) {
+    const found = this.publishedFile(snapshotId, fileId, COMPARISON_CHANGED_MESSAGE);
+    if (!found) {
       return;
     }
-    const isCurrentSnapshot = comparison?.kind === "ready" && comparison.snapshotId === snapshotId;
-    if (!isCurrentSnapshot) {
-      void vscode.window.showInformationMessage(COMPARISON_CHANGED_MESSAGE);
-      return;
-    }
-    const file = comparison.files.find((candidate) => candidate.id === fileId);
-    if (!file) {
-      return;
-    }
+    const { session, comparison, file } = found;
     try {
       await this.options.fileOpener.openFile(session, comparison, file);
     } catch (error) {
@@ -618,6 +636,25 @@ export class HistoryViewProvider implements vscode.WebviewViewProvider {
         void vscode.window.showErrorMessage(userMessage(error));
       }
     }
+  }
+
+  /**
+   * Finds a file of the shown comparison; tells the user `staleMessage` when
+   * a newer comparison has replaced the list it was picked from.
+   */
+  private publishedFile(snapshotId: string, fileId: string, staleMessage: string): PublishedFile | undefined {
+    const session = this.publishedSession();
+    const comparison = session?.controller.getState().comparison;
+    if (!session) {
+      return undefined;
+    }
+    const isCurrentSnapshot = comparison?.kind === "ready" && comparison.snapshotId === snapshotId;
+    if (!isCurrentSnapshot) {
+      void vscode.window.showInformationMessage(staleMessage);
+      return undefined;
+    }
+    const file = comparison.files.find((candidate) => candidate.id === fileId);
+    return file && { session, comparison, file };
   }
 
   /** Shows the picked repository, opening one the picker offered from the scan on its first pick. */

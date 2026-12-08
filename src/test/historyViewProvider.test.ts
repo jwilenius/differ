@@ -1,3 +1,4 @@
+import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as vscode from "vscode";
 import { HistoryGitError } from "../git/historyGitCommand";
@@ -5,6 +6,7 @@ import { COMPARISON_CHANGED_MESSAGE } from "../host/vscode/historyDiffProvider";
 import type { HistoryCheckout, HistoryFileOpener } from "../host/vscode/historyDiffProvider";
 import {
   COMPARE_DELAY_MS,
+  COPY_COMPARISON_CHANGED_MESSAGE,
   FOCUS_HISTORY_VIEW_COMMAND,
   HistoryViewProvider,
   OPEN_HISTORY_COMMAND,
@@ -14,6 +16,7 @@ import type { RepositoryChoice, RepositoryScanFolder, RepositoryScanOptions } fr
 import type { HighlightedSelection, SelectedChangeHighlights } from "../host/vscode/selectedChangeHighlighter";
 import type { ClosableHistoryRepository } from "../host/vscode/historyViewProvider";
 import type {
+  ComparisonFile,
   ComparisonRequest,
   ComparisonResult,
   HistoryCommit,
@@ -79,20 +82,22 @@ function linearHistory(count: number): HistoryData {
   return { commits, refs: [{ kind: "localBranch", name: "main", oid: linearOid(0) }], head: null, isTruncated: false };
 }
 
-function readyResult(request: ComparisonRequest): ReadyResult {
+const MODIFIED_FILE: ComparisonFile = {
+  id: FILE_ID,
+  status: "modified",
+  base: { path: "a.txt", blob: "a".repeat(40), mode: "100644" },
+  result: { path: "a.txt", blob: "b".repeat(40), mode: "100644" },
+  contentKind: "text",
+};
+
+function readyResult(request: ComparisonRequest, files: readonly ComparisonFile[]): ReadyResult {
   return {
     kind: "ready",
     snapshotId: SNAPSHOT_ID,
     base: { kind: "commit", oid: C1, subject: "Initial import" },
     orderedOids: request.selectedOids,
     isIncomplete: false,
-    files: [{
-      id: FILE_ID,
-      status: "modified",
-      base: { path: "a.txt", blob: "a".repeat(40), mode: "100644" },
-      result: { path: "a.txt", blob: "b".repeat(40), mode: "100644" },
-      contentKind: "text",
-    }],
+    files,
   };
 }
 
@@ -107,6 +112,8 @@ class FakeRepository implements ClosableHistoryRepository {
   readonly released: string[] = [];
   isDisposed = false;
   isCompareHeld = false;
+  /** The changed files every comparison lists. */
+  files: readonly ComparisonFile[] = [MODIFIED_FILE];
   /** Rejects every load while set. */
   loadFailure: Error | null = null;
   /** Returned by every working-change read. */
@@ -202,7 +209,7 @@ class FakeRepository implements ClosableHistoryRepository {
     if (this.isCompareHeld) {
       await new Promise<void>((resolve) => this.heldCompares.push(resolve));
     }
-    return readyResult(request);
+    return readyResult(request, this.files);
   }
 
   finishCompare(): void {
@@ -628,6 +635,63 @@ describe("HistoryViewProvider", () => {
     await send({ type: "select", oids: [C2, C3], focusedOid: C2 });
 
     expect(publicState(view).focusedOid).toBe(C2);
+  });
+
+  describe("copying the path of a changed file from its context menu", () => {
+    /** What VS Code passes to a Copy Path item of a file row's context menu. */
+    function menuTarget(snapshotId = SNAPSHOT_ID): Record<string, unknown> {
+      return { webview: "jwDiffer.history", webviewSection: "changedFile", snapshotId, fileId: FILE_ID, preventDefaultContextMenuItems: true };
+    }
+
+    it("copies the absolute path of the file", async () => {
+      await open();
+      await selectAndCompare([C3]);
+
+      await provider.copyFilePath(menuTarget(), "absolute");
+
+      expect(vscodeMock.clipboardText).toBe(path.join(ROOT_A, "a.txt"));
+    });
+
+    it("copies the path relative to the repository, as the list shows it", async () => {
+      await open();
+      await selectAndCompare([C3]);
+
+      await provider.copyFilePath(menuTarget(), "relative");
+
+      expect(vscodeMock.clipboardText).toBe("a.txt");
+    });
+
+    it("copies the old path of a file the selection deletes", async () => {
+      await open();
+      repositories.get(ROOT_A)!.files = [{ ...MODIFIED_FILE, status: "deleted", result: null }];
+      await selectAndCompare([C3]);
+
+      await provider.copyFilePath(menuTarget(), "absolute");
+
+      expect(vscodeMock.clipboardText).toBe(path.join(ROOT_A, "a.txt"));
+    });
+
+    it("copies nothing and explains why for a file of a replaced comparison", async () => {
+      await open();
+      await selectAndCompare([C3]);
+      vscodeMock.clipboardText = "kept";
+
+      await provider.copyFilePath(menuTarget("33333333-3333-4333-8333-333333333333"), "absolute");
+
+      expect(vscodeMock.clipboardText).toBe("kept");
+      expect(vscodeMock.messages).toEqual([{ level: "information", text: COPY_COMPARISON_CHANGED_MESSAGE }]);
+    });
+
+    it("copies nothing without a file row, as from a key binding", async () => {
+      await open();
+      await selectAndCompare([C3]);
+      vscodeMock.clipboardText = "kept";
+
+      await provider.copyFilePath(undefined, "absolute");
+
+      expect(vscodeMock.clipboardText).toBe("kept");
+      expect(vscodeMock.messages).toEqual([]);
+    });
   });
 
   it("explains that a file from a replaced comparison must be opened again", async () => {

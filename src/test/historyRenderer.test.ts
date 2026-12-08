@@ -235,9 +235,23 @@ describe("HtmlHistoryRenderer", () => {
 
     expect(html).toContain(`data-snapshot-id="${SNAPSHOT_ID}" data-file-id="f-rename" aria-label="Renamed: old.txt → new.txt"`);
     expect(html).toContain("Mode 100644 → 100755");
-    expect(html).toContain('data-tooltip="Added: logo.png\nBinary file\nDouble-click or press Enter to open its diff"');
-    expect(html).toContain('data-tooltip="Renamed: old.txt → new.txt\nMode 100644 → 100755\nDouble-click or press Enter to open its diff"');
+    expect(html).toContain('data-tooltip="Added: logo.png\nBinary file\nDouble-click or press Enter to open its diff; right-click to copy its path"');
+    expect(html).toContain('data-tooltip="Renamed: old.txt → new.txt\nMode 100644 → 100755\nDouble-click or press Enter to open its diff; right-click to copy its path"');
     expect(publicState(html).snapshotId).toBe(SNAPSHOT_ID);
+  });
+
+  it("gives each file button the context VS Code passes to its Copy Path menu items, without the text editing items", () => {
+    const deleted: ComparisonFile = { id: "f-gone", status: "deleted", base: { path: "gone.txt", blob: oid(10), mode: "100644" }, result: null, contentKind: "text" };
+    const html = render({ selectedOids: [MIDDLE], comparison: ready([deleted]) });
+
+    const match = /<button class="file-row[^>]* data-vscode-context="([^"]*)"/.exec(html);
+    expect(match).not.toBeNull();
+    expect(JSON.parse(decodeAttribute(match![1]!))).toEqual({
+      webviewSection: "changedFile",
+      snapshotId: SNAPSHOT_ID,
+      fileId: "f-gone",
+      preventDefaultContextMenuItems: true,
+    });
   });
 
   it("publishes the file the diff panel shows only while its snapshot is the one listed", () => {

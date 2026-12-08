@@ -1,5 +1,6 @@
 import { isBranchChoice } from "../../model/historyBranchFilter";
 import { isWorkingChangeId } from "../../model/historyWorkingChanges";
+import { CHANGED_FILE_MENU_SECTION } from "../../render/html/historyRenderer";
 
 /**
  * Intents posted by `media/history.js`. Every message echoes the wire revision
@@ -36,6 +37,12 @@ export type HistoryMessage =
   };
 
 export type HistoryMessageType = HistoryMessage["type"];
+
+/** The changed file row a context menu item was picked on. */
+export interface ChangedFileMenuTarget {
+  readonly snapshotId: string;
+  readonly fileId: string;
+}
 
 /** Longest search text or base ref accepted from the webview. */
 export const MAX_HISTORY_TEXT_LENGTH = 4096;
@@ -82,6 +89,19 @@ export function parseHistoryMessage(value: unknown): HistoryMessage | null {
     return null;
   }
   return schema.parse(value, value.revision);
+}
+
+/**
+ * Returns the row a changed file's context menu item was picked on, or null when
+ * `value` is not the context of such a row. VS Code adds its own keys, such as
+ * `webview`, so other fields are allowed.
+ */
+export function parseChangedFileMenuTarget(value: unknown): ChangedFileMenuTarget | null {
+  if (!isRecord(value) || value.webviewSection !== CHANGED_FILE_MENU_SECTION) {
+    return null;
+  }
+  const { snapshotId, fileId } = value;
+  return isUuid(snapshotId) && isUuid(fileId) ? { snapshotId, fileId } : null;
 }
 
 function parseSelect(fields: Fields, revision: number): HistoryMessage | null {

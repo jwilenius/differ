@@ -82,6 +82,16 @@
         "command": "jwDiffer.cycleHighlightSelectedChanges",
         "title": "Cycle Highlight of Selected Changes",
         "category": "jw-differ"
+      },
+      {
+        "command": "jwDiffer.copyHistoryFilePath",
+        "title": "Copy Path",
+        "category": "jw-differ"
+      },
+      {
+        "command": "jwDiffer.copyHistoryFileRelativePath",
+        "title": "Copy Relative Path",
+        "category": "jw-differ"
       }
     ],
     "viewsContainers": {
@@ -175,6 +185,18 @@
           "group": "navigation@50"
         }
       ],
+      "webview/context": [
+        {
+          "command": "jwDiffer.copyHistoryFilePath",
+          "when": "webviewId == 'jwDiffer.history' && webviewSection == 'changedFile'",
+          "group": "copy@1"
+        },
+        {
+          "command": "jwDiffer.copyHistoryFileRelativePath",
+          "when": "webviewId == 'jwDiffer.history' && webviewSection == 'changedFile'",
+          "group": "copy@2"
+        }
+      ],
       "commandPalette": [
         {
           "command": "jwDiffer.openMergeView",
@@ -203,6 +225,14 @@
         },
         {
           "command": "jwDiffer.cycleHighlightSelectedChanges"
+        },
+        {
+          "command": "jwDiffer.copyHistoryFilePath",
+          "when": "false"
+        },
+        {
+          "command": "jwDiffer.copyHistoryFileRelativePath",
+          "when": "false"
         }
       ]
     },

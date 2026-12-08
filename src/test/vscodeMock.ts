@@ -335,6 +335,8 @@ export interface VscodeMockState {
   colorThemeKind: ColorThemeKind;
   /** `env.remoteName`: the remote authority kind, such as `ssh-remote`; undefined in a local window. */
   remoteName: string | undefined;
+  /** `env.clipboard`'s text. */
+  clipboardText: string;
   /** `workspace.textDocuments`; `openTextDocument` adds to it and `fireDidCloseTextDocument` removes from it. */
   readonly textDocuments: vscode.TextDocument[];
   /** Language ids `openTextDocument` assigns by file extension, such as `.ts` → `typescript`; else `plaintext`. */
@@ -372,6 +374,7 @@ export const vscodeMock: VscodeMockState = {
   configuration: new Map(),
   colorThemeKind: ColorThemeKind.Dark,
   remoteName: undefined,
+  clipboardText: "",
   textDocuments: [],
   languageIds: new Map(),
   openFileDocument: undefined,
@@ -413,6 +416,7 @@ export function resetVscodeMock(): void {
   vscodeMock.configuration.clear();
   vscodeMock.colorThemeKind = ColorThemeKind.Dark;
   vscodeMock.remoteName = undefined;
+  vscodeMock.clipboardText = "";
   vscodeMock.textDocuments.length = 0;
   vscodeMock.languageIds.clear();
   vscodeMock.openFileDocument = undefined;
@@ -649,6 +653,15 @@ function createOutputChannel(name: string): FakeOutputChannel {
 export const env = {
   get remoteName(): string | undefined {
     return vscodeMock.remoteName;
+  },
+  clipboard: {
+    readText(): Promise<string> {
+      return Promise.resolve(vscodeMock.clipboardText);
+    },
+    writeText(value: string): Promise<void> {
+      vscodeMock.clipboardText = value;
+      return Promise.resolve();
+    },
   },
 };
 

@@ -109,12 +109,15 @@ src/host/    VS Code wiring: webview panels, commands, message validation
 | `media/`                                       | Webview stylesheet and client script                                |
 | `media/fuzzyMatch.js`                          | Branch filter matcher: in-order letters, marks (fzy ideas)          |
 | `media/branchFilter.js`                        | Branch filter combobox: `createBranchFilter`, used by history       |
+| `media/tooltip.js`                             | History tooltips: `data-tooltip` text in a hover-styled element     |
 | `media/overviewRuler.js`                       | Overview ruler of the diff and merge views: marks, scroll box       |
 | `media/grammars/`                              | Fallback grammars: VS Code's grammar-only built-ins + manifest      |
 | `media/themes/`                                | Fallback color themes: VS Code's `theme-defaults` themes            |
 
 `media/*.js` is plain browser script, not bundled: each loads by its own `<script nonce>` tag under the webview CSP, and tests run it in a `vm` context with a fake DOM (`src/test/historyClientFixture.ts`).
-The history page loads `fuzzyMatch.js`, `branchFilter.js`, `history.js`, in that order.
+The history page loads `fuzzyMatch.js`, `branchFilter.js`, `tooltip.js`, `history.js`, in that order.
+History markup carries tooltip text in `data-tooltip`, not `title`: native tooltips are unreliable in macOS webviews, so `tooltip.js` draws its own.
+Select options keep `title`, because their open list is drawn outside the page.
 The history toolbar is static; host `update` messages replace marked regions by id.
 The branch filter is a combobox (`#history-branch-input` + `#history-branch-list`, both static) over the hidden `<select id="history-branch">` region, which carries the options (value, label, `data-kind` `localBranch`/`remoteBranch`/`head`); a region patch re-parses the options and refilters an open list, keeping its typed text, active option and focus.
 Closed, the input's value is the chosen branch's label (announced like a select's value); opening clears it for the query (placeholder keeps the label), typing into the closed input starts the query with the inserted text only (`InputEvent.data`; IME text on `compositionend`), and closing restores the label.

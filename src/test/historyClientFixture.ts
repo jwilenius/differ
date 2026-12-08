@@ -12,7 +12,7 @@ import type { WorkingChangeSummary } from "../model/historyWorkingChanges";
 
 const MEDIA = path.join(__dirname, "..", "..", "media");
 /** The scripts the page loads, in its order; they share one global scope. */
-const CLIENT_SOURCE = ["fuzzyMatch.js", "branchFilter.js", "history.js"].map((file) => fs.readFileSync(path.join(MEDIA, file), "utf8")).join("\n");
+const CLIENT_SOURCE = ["fuzzyMatch.js", "branchFilter.js", "tooltip.js", "history.js"].map((file) => fs.readFileSync(path.join(MEDIA, file), "utf8")).join("\n");
 
 // ------------------------------------------------- minimal DOM fixture
 
@@ -21,6 +21,7 @@ const VOID_TAGS = new Set(["meta", "link", "input", "br", "img", "hr"]);
 const TOKEN_PATTERN = /<!--[\s\S]*?-->|<!DOCTYPE[^>]*>|<\/([a-zA-Z0-9]+)\s*>|<([a-zA-Z0-9]+)((?:\s+[a-zA-Z_:][-a-zA-Z0-9_:.]*(?:="[^"]*")?)*)\s*(\/?)>/g;
 const ATTRIBUTE_PATTERN = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)(?:="([^"]*)")?/g;
 const SELECTOR_PATTERN = /^([a-z0-9]*)((?:\.[-\w]+)*)$/;
+const ATTRIBUTE_SELECTOR_PATTERN = /^\[([-\w]+)\]$/;
 export const FRAME_MS = 16;
 export const FOCUS_DEBOUNCE_MS = 250;
 
@@ -35,6 +36,9 @@ interface EventInit {
   readonly isComposing?: boolean;
   readonly inputType?: string;
   readonly data?: unknown;
+  readonly clientX?: number;
+  readonly clientY?: number;
+  readonly relatedTarget?: FakeElement | null;
 }
 
 export class FakeEvent {
@@ -47,6 +51,9 @@ export class FakeEvent {
   readonly isComposing: boolean;
   readonly inputType: string;
   readonly data: unknown;
+  readonly clientX: number;
+  readonly clientY: number;
+  readonly relatedTarget: FakeElement | null;
 
   constructor(readonly type: string, readonly target: FakeElement, init: EventInit = {}) {
     this.key = init.key ?? "";
@@ -57,6 +64,9 @@ export class FakeEvent {
     this.isComposing = init.isComposing ?? false;
     this.inputType = init.inputType ?? "";
     this.data = init.data;
+    this.clientX = init.clientX ?? 0;
+    this.clientY = init.clientY ?? 0;
+    this.relatedTarget = init.relatedTarget ?? null;
   }
 
   preventDefault(): void {
@@ -81,6 +91,8 @@ class FakeEventTarget {
 /** Inline style: `width` as the resize grip writes it, plus custom properties. */
 class FakeStyle {
   width = "";
+  left = "";
+  top = "";
   private readonly properties = new Map<string, string>();
 
   setProperty(name: string, value: string): void {
@@ -99,8 +111,12 @@ class FakeStyle {
   }
 }
 
+const ELEMENT_NODE = 1;
+const TEXT_NODE = 3;
+
 /** Text between tags, or a string a client appended. */
 class FakeText {
+  readonly nodeType = TEXT_NODE;
   parent: FakeElement | null = null;
 
   constructor(readonly textContent: string) {}
@@ -108,10 +124,32 @@ class FakeText {
 
 type FakeNode = FakeElement | FakeText;
 
-/** A laid-out box: every element is 100 × 20 at the panel's top left. */
-const FAKE_RECT = { top: 0, bottom: 20, left: 0, right: 100, width: 100, height: 20 };
+/** What a `MutationObserver` callback hears of one change. */
+interface FakeMutationRecord {
+  readonly type: "childList" | "attributes";
+  readonly target: FakeElement;
+  readonly attributeName: string | null;
+  readonly addedNodes: readonly FakeNode[];
+}
+
+export interface FakeRect {
+  readonly top: number;
+  readonly bottom: number;
+  readonly left: number;
+  readonly right: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** A laid-out box: every element is 100 × 20 at the panel's top left unless a test places it. */
+const FAKE_RECT: FakeRect = { top: 0, bottom: 20, left: 0, right: 100, width: 100, height: 20 };
+
+export function rect(left: number, top: number, width: number, height: number): FakeRect {
+  return { top, bottom: top + height, left, right: left + width, width, height };
+}
 
 export class FakeElement extends FakeEventTarget {
+  readonly nodeType = ELEMENT_NODE;
   readonly childNodes: FakeNode[] = [];
   parent: FakeElement | null = null;
   scrollTop = 0;
@@ -125,6 +163,8 @@ export class FakeElement extends FakeEventTarget {
   selectionStart = 0;
   selectionEnd = 0;
   readonly style = new FakeStyle();
+  /** The box `getBoundingClientRect` reports. */
+  box: FakeRect = FAKE_RECT;
   private currentValue: string | null = null;
 
   constructor(readonly owner: FakeDocument | null, readonly tagName: string, readonly attributes: Map<string, string>) {
@@ -136,11 +176,11 @@ export class FakeElement extends FakeEventTarget {
   }
 
   set id(id: string) {
-    this.attributes.set("id", id);
+    this.setAttribute("id", id);
   }
 
   set className(className: string) {
-    this.attributes.set("class", className);
+    this.setAttribute("class", className);
   }
 
   get placeholder(): string {
@@ -148,7 +188,7 @@ export class FakeElement extends FakeEventTarget {
   }
 
   set placeholder(placeholder: string) {
-    this.attributes.set("placeholder", placeholder);
+    this.setAttribute("placeholder", placeholder);
   }
 
   get title(): string {
@@ -156,7 +196,7 @@ export class FakeElement extends FakeEventTarget {
   }
 
   set title(title: string) {
-    this.attributes.set("title", title);
+    this.setAttribute("title", title);
   }
 
   get hidden(): boolean {
@@ -165,9 +205,9 @@ export class FakeElement extends FakeEventTarget {
 
   set hidden(isHidden: boolean) {
     if (isHidden) {
-      this.attributes.set("hidden", "");
+      this.setAttribute("hidden", "");
     } else {
-      this.attributes.delete("hidden");
+      this.removeAttribute("hidden");
     }
   }
 
@@ -177,7 +217,7 @@ export class FakeElement extends FakeEventTarget {
     return new Proxy({}, {
       get: (_target, key) => (typeof key === "string" ? this.attributes.get(attributeName(key)) : undefined),
       set: (_target, key, value: string) => {
-        this.attributes.set(attributeName(String(key)), String(value));
+        this.setAttribute(attributeName(String(key)), String(value));
         return true;
       },
     });
@@ -196,11 +236,12 @@ export class FakeElement extends FakeEventTarget {
   }
 
   append(...nodes: (FakeNode | string)[]): void {
-    for (const node of nodes) {
-      const child = typeof node === "string" ? new FakeText(node) : node;
+    const children = nodes.map((node) => (typeof node === "string" ? new FakeText(node) : node));
+    for (const child of children) {
       child.parent = this;
       this.childNodes.push(child);
     }
+    this.recordMutation(null, children);
   }
 
   replaceChildren(...nodes: (FakeNode | string)[]): void {
@@ -211,9 +252,9 @@ export class FakeElement extends FakeEventTarget {
     this.append(...nodes);
   }
 
-  getBoundingClientRect(): typeof FAKE_RECT {
+  getBoundingClientRect(): FakeRect {
     this.boundingRectReads++;
-    return FAKE_RECT;
+    return this.box;
   }
 
   get value(): string {
@@ -238,10 +279,12 @@ export class FakeElement extends FakeEventTarget {
 
   setAttribute(name: string, value: string): void {
     this.attributes.set(name, value);
+    this.recordMutation(name);
   }
 
   removeAttribute(name: string): void {
     this.attributes.delete(name);
+    this.recordMutation(name);
   }
 
   hasAttribute(name: string): boolean {
@@ -266,6 +309,7 @@ export class FakeElement extends FakeEventTarget {
     });
     parent.childNodes.splice(index, 1, ...replacements);
     this.parent = null;
+    parent.recordMutation(null, replacements);
   }
 
   insertAdjacentHTML(position: string, markup: string): void {
@@ -287,6 +331,13 @@ export class FakeElement extends FakeEventTarget {
   }
 
   matches(selector: string): boolean {
+    if (selector === ":focus-visible") {
+      return this.isFocusVisible();
+    }
+    const attribute = ATTRIBUTE_SELECTOR_PATTERN.exec(selector);
+    if (attribute) {
+      return this.attributes.has(attribute[1]!);
+    }
     const match = SELECTOR_PATTERN.exec(selector);
     if (!match) {
       throw new Error(`Unsupported selector in fixture: ${selector}`);
@@ -318,7 +369,7 @@ export class FakeElement extends FakeEventTarget {
     return this.children.flatMap((child) => [child, ...child.descendants()]);
   }
 
-  /** Takes the focus from the focused element, which hears `blur`. */
+  /** Takes the focus from the focused element, which hears `blur` and `focusout`. */
   focus(): void {
     const previous = this.owner!.activeElement;
     if (previous === this) {
@@ -326,6 +377,7 @@ export class FakeElement extends FakeEventTarget {
     }
     this.owner!.activeElement = this;
     previous?.notify(new FakeEvent("blur", previous));
+    previous?.dispatch(new FakeEvent("focusout", previous));
     this.dispatch(new FakeEvent("focusin", this));
   }
 
@@ -333,6 +385,22 @@ export class FakeElement extends FakeEventTarget {
     if (this.owner!.activeElement === this) {
       this.owner!.activeElement = null;
       this.notify(new FakeEvent("blur", this));
+      this.dispatch(new FakeEvent("focusout", this));
+    }
+  }
+
+  /** Chromium shows the focus ring after keyboard focus, and in a text field however it was focused. */
+  private isFocusVisible(): boolean {
+    const document = this.owner!;
+    return document.activeElement === this && (document.isKeyboardFocus || this.tagName === "INPUT");
+  }
+
+  /** Notes a change of children (`attribute` null) or of an attribute for the document's mutation observers. */
+  protected recordMutation(attribute: string | null, addedNodes: readonly FakeNode[] = []): void {
+    const document = this.owner;
+    if (document && document.hasObservers() && this.isConnected) {
+      const type = attribute === null ? "childList" : "attributes";
+      document.record({ type, target: this, attributeName: attribute, addedNodes });
     }
   }
 
@@ -352,12 +420,57 @@ export class FakeElement extends FakeEventTarget {
   }
 }
 
+type FakeMutationCallback = (records: FakeMutationRecord[]) => void;
+
+interface FakeObservation {
+  readonly callback: FakeMutationCallback;
+  readonly attributeFilter: readonly string[];
+  records: FakeMutationRecord[];
+}
+
 class FakeDocument extends FakeElement {
   activeElement: FakeElement | null = null;
   body!: FakeElement;
+  /** Whether the last focus came from the keyboard, which `:focus-visible` shows. */
+  isKeyboardFocus = false;
+  /** The element under the pointer, which `elementFromPoint` reports wherever it is asked. */
+  pointed: FakeElement | null = null;
+  private readonly observations: FakeObservation[] = [];
 
   constructor() {
     super(null, "#document", new Map());
+  }
+
+  elementFromPoint(): FakeElement | null {
+    return this.pointed;
+  }
+
+  /** A `MutationObserver` on the whole document: children anywhere, and the filtered attributes. */
+  observe(callback: FakeMutationCallback, attributeFilter: readonly string[]): void {
+    this.observations.push({ callback, attributeFilter, records: [] });
+  }
+
+  hasObservers(): boolean {
+    return this.observations.length > 0;
+  }
+
+  record(record: FakeMutationRecord): void {
+    for (const observation of this.observations) {
+      if (record.attributeName === null || observation.attributeFilter.includes(record.attributeName)) {
+        observation.records.push(record);
+      }
+    }
+  }
+
+  /** Calls the observers that saw a change, as a browser does once the running task's script returns. */
+  deliverMutations(): void {
+    for (const observation of this.observations) {
+      const records = observation.records;
+      if (records.length > 0) {
+        observation.records = [];
+        observation.callback(records);
+      }
+    }
   }
 
   getElementById(id: string): FakeElement | null {
@@ -454,15 +567,28 @@ export class FakeWebview {
         },
       };
     };
+    const document = this.document;
+    const task = (callback: () => void) => () => {
+      callback();
+      document.deliverMutations();
+    };
     this.globals = {
       acquireVsCodeApi,
-      document: this.document,
+      document,
       window: this.window,
-      setTimeout: (callback: () => void, delay: number) => setTimeout(callback, delay),
+      setTimeout: (callback: () => void, delay: number) => setTimeout(task(callback), delay),
       clearTimeout: (handle: ReturnType<typeof setTimeout>) => clearTimeout(handle),
-      requestAnimationFrame: (callback: () => void) => setTimeout(callback, FRAME_MS),
+      requestAnimationFrame: (callback: () => void) => setTimeout(task(callback), FRAME_MS),
+      MutationObserver: class {
+        constructor(private readonly callback: FakeMutationCallback) {}
+
+        observe(_target: FakeElement, options: { readonly attributeFilter?: readonly string[] }): void {
+          document.observe(this.callback, options.attributeFilter ?? []);
+        }
+      },
     };
     vm.runInNewContext(CLIENT_SOURCE, this.globals);
+    document.deliverMutations();
   }
 
   element(id: string): FakeElement {
@@ -485,19 +611,30 @@ export class FakeWebview {
     return element;
   }
 
-  /** Focuses like a mouse press, then dispatches from the innermost child, as for a click on cell text. */
+  /** Presses the pointer and focuses like a mouse press, then dispatches from the innermost child, as for a click on cell text. */
   click(target: FakeElement, init: EventInit = {}): void {
+    const inner = target.descendants()[0] ?? target;
+    inner.dispatch(new FakeEvent("pointerdown", inner, init));
     if (FOCUSABLE_TAGS.has(target.tagName)) {
+      this.document.isKeyboardFocus = false;
       target.focus();
     }
-    const inner = target.descendants()[0] ?? target;
     inner.dispatch(new FakeEvent("click", inner, init));
+    this.document.deliverMutations();
   }
 
   key(target: FakeElement, key: string, init: EventInit = {}): FakeEvent {
     const event = new FakeEvent("keydown", target, { ...init, key });
     target.dispatch(event);
+    this.document.deliverMutations();
     return event;
+  }
+
+  /** Moves the keyboard focus to `target`, as Tab does. */
+  tab(target: FakeElement): void {
+    this.document.isKeyboardFocus = true;
+    target.focus();
+    this.document.deliverMutations();
   }
 
   /** Replaces the text, leaving the caret at its end as typing does; `text` is the inserted data. */
@@ -505,23 +642,55 @@ export class FakeWebview {
     input.value = text;
     input.setSelectionRange(text.length, text.length);
     input.dispatch(new FakeEvent("input", input, { inputType: "insertText", data: text }));
+    this.document.deliverMutations();
   }
 
   change(select: FakeElement, value: string): void {
     select.value = value;
     select.dispatch(new FakeEvent("change", select));
+    this.document.deliverMutations();
   }
 
   /** Delivers a host message, as `webview.postMessage` does. */
   receive(data: unknown): void {
     this.window.notify(new FakeEvent("message", this.document, { data }));
+    this.document.deliverMutations();
   }
 
   /** Presses the mouse button on `target`, before any focus change or click; returns the event. */
   press(target: FakeElement): FakeEvent {
     const event = new FakeEvent("mousedown", target);
     target.dispatch(event);
+    this.document.deliverMutations();
     return event;
+  }
+
+  /** Moves the pointer over `target`, or over nothing, at a point inside the panel. */
+  hover(target: FakeElement | null, point: { readonly clientX: number; readonly clientY: number } = { clientX: 10, clientY: 10 }): void {
+    this.document.pointed = target;
+    const dispatcher = target ?? this.document;
+    dispatcher.dispatch(new FakeEvent("pointermove", dispatcher, point));
+    this.document.deliverMutations();
+  }
+
+  /** Moves the pointer out of the panel. */
+  leave(): void {
+    const left = this.document.pointed ?? this.document;
+    this.document.pointed = null;
+    left.dispatch(new FakeEvent("pointerout", left, { relatedTarget: null }));
+    this.document.deliverMutations();
+  }
+
+  /** Dispatches a `type` event with no further details at `target`, as wheel and scroll events reach the document. */
+  fire(target: FakeElement, type: string): void {
+    target.dispatch(new FakeEvent(type, target));
+    this.document.deliverMutations();
+  }
+
+  /** Another window takes the focus. */
+  blurWindow(): void {
+    this.window.notify(new FakeEvent("blur", this.document));
+    this.document.deliverMutations();
   }
 
   /** The branch list's entries as their text, the marked letters in brackets. */
@@ -654,6 +823,7 @@ function pageFor(publication: Publication): { readonly state: HistoryState; read
     assets: { styleUri: "res://history.css", scriptUri: "res://history.js", cspSource: "res:" },
     fuzzyMatchScriptUri: "res://fuzzyMatch.js",
     branchFilterScriptUri: "res://branchFilter.js",
+    tooltipScriptUri: "res://tooltip.js",
     nonce: NONCE,
     repositories: [{ id: REPOSITORY_ID, name: "differ", path: "/work/differ" }, { id: OTHER_REPOSITORY_ID, name: "other", path: "/work/other" }],
     activeRepositoryId: repositoryId,

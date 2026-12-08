@@ -225,6 +225,7 @@ describe("history client", () => {
         assets: { styleUri: "s", scriptUri: "j", cspSource: "res:" },
         fuzzyMatchScriptUri: "m",
         branchFilterScriptUri: "b",
+        tooltipScriptUri: "t",
         nonce: NONCE,
         repositories: [],
         activeRepositoryId: null,
@@ -549,10 +550,10 @@ describe("history client", () => {
 
   describe("tooltips", () => {
     /** Visible buttons, inputs and selects without a tooltip, by ID or tag; a `hidden` one cannot be hovered. */
-    function untitledControls(webview: FakeWebview): readonly string[] {
+    function controlsWithoutTooltip(webview: FakeWebview): readonly string[] {
       return webview.document.descendants()
         .filter((element) => ["BUTTON", "INPUT", "SELECT"].includes(element.tagName) && !element.hidden)
-        .filter((element) => element.title.trim() === "")
+        .filter((element) => (element.dataset.tooltip ?? "").trim() === "")
         .map((element) => element.id || element.tagName);
     }
 
@@ -563,7 +564,7 @@ describe("history client", () => {
 
       expect(rows).toHaveLength(2);
       expect(filledCells).toHaveLength(4);
-      expect([...rows, ...filledCells].filter((element) => element.title.trim() === "")).toEqual([]);
+      expect([...rows, ...filledCells].filter((element) => (element.dataset.tooltip ?? "").trim() === "")).toEqual([]);
       expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual(["Unstaged changes, 2 files", "Staged changes, 1 file"]);
     });
 
@@ -571,7 +572,7 @@ describe("history client", () => {
       const webview = open({ selectedOids: [A], focusedOid: A });
 
       expect(webview.document.querySelectorAll("button").length).toBeGreaterThan(5);
-      expect(untitledControls(webview)).toEqual([]);
+      expect(controlsWithoutTooltip(webview)).toEqual([]);
     });
 
     it("keeps every visible control's tooltip across updates", () => {
@@ -579,11 +580,11 @@ describe("history client", () => {
       const webview = host.open();
 
       webview.receive(host.update({ selectedOids: [A, B], focusedOid: B, revision: 8 }));
-      expect(untitledControls(webview)).toEqual([]);
+      expect(controlsWithoutTooltip(webview)).toEqual([]);
 
       webview.receive(host.update({ selectedOids: [], revision: 9 }));
-      expect(untitledControls(webview)).toEqual([]);
-      expect(webview.element("history-clear-selection").title).toBe("Nothing to clear: no commits are selected");
+      expect(controlsWithoutTooltip(webview)).toEqual([]);
+      expect(webview.element("history-clear-selection").dataset.tooltip).toBe("Nothing to clear: no commits are selected");
     });
 
     it("says what Clear does once an update enables it", () => {
@@ -593,7 +594,7 @@ describe("history client", () => {
 
       webview.receive(host.update({ selectedOids: [B], focusedOid: B, revision: 8 }));
 
-      expect(webview.element("history-clear-selection").title).toBe("Deselect every commit");
+      expect(webview.element("history-clear-selection").dataset.tooltip).toBe("Deselect every commit");
     });
   });
 

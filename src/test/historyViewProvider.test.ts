@@ -1752,7 +1752,7 @@ describe("HistoryViewProvider", () => {
       repository.workingChanges = BOTH;
       await send({ type: "refresh" });
       await send({ type: "base", ref: "main" });
-      expect(button()).toBe('<button id="history-select-branch" class="icon-button" title="Select every commit on feature that is not on main, plus uncommitted changes" aria-label="Select branch commits">');
+      expect(button()).toBe('<button id="history-select-branch" class="icon-button" data-tooltip="Select every commit on feature that is not on main, plus uncommitted changes" aria-label="Select branch commits">');
 
       await send({ type: "selectBranch" });
       await vi.advanceTimersByTimeAsync(COMPARE_DELAY_MS);
@@ -1771,7 +1771,7 @@ describe("HistoryViewProvider", () => {
       repository.branchCommits = { kind: "commits", branch: "main", base: "origin/main", isUpstream: true, oids: [C3, C2] };
 
       await send({ type: "presentation", search: "", branch: "refs/heads/main", focusedOid: null, rowLimit: HISTORY_PAGE_SIZE });
-      expect(button()).toContain('title="Select commits on main not yet pushed to origin/main"');
+      expect(button()).toContain('data-tooltip="Select commits on main not yet pushed to origin/main"');
       await send({ type: "selectBranch" });
 
       expect(repository.branchReads).toEqual(["refs/heads/feature", "refs/heads/main"]);
@@ -1787,7 +1787,7 @@ describe("HistoryViewProvider", () => {
 
       await send({ type: "selectBranch" });
 
-      expect(button()).toBe(`<button id="history-select-branch" class="icon-button" title="${title}" aria-label="Select branch commits" disabled>`);
+      expect(button()).toBe(`<button id="history-select-branch" class="icon-button" data-tooltip="${title}" aria-label="Select branch commits" disabled>`);
       expect(publicState(view).selectedOids).toEqual([]);
     });
 
@@ -1807,7 +1807,7 @@ describe("HistoryViewProvider", () => {
       repository.branchCommits = new Error("git broke");
       repository.setHistory({ ...ON_FEATURE });
       await send({ type: "refresh" });
-      expect(button()).toContain('title="Could not find the commits on feature; the jw-differ History output has details" aria-label="Select branch commits" disabled>');
+      expect(button()).toContain('data-tooltip="Could not find the commits on feature; the jw-differ History output has details" aria-label="Select branch commits" disabled>');
       expect(log.some((line) => line.includes("Could not find the commits of refs/heads/feature in /work/alpha"))).toBe(true);
 
       repository.branchCommits = FEATURE_COMMITS;
@@ -1874,7 +1874,7 @@ describe("HistoryViewProvider", () => {
     it("is disabled without an open repository", async () => {
       await open([]);
 
-      expect(button()).toContain('title="No repository is open to select a branch in"');
+      expect(button()).toContain('data-tooltip="No repository is open to select a branch in"');
       expect(button()).toContain(" disabled>");
     });
   });

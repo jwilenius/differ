@@ -2,13 +2,13 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vm from "node:vm";
 
-// A minimal DOM for running the merge page's scripts in a VM context: only what `merge.js` touches on load and
-// while editing the result, from the renderer's well-formed output. Offsets inside ranges count characters of
+// A minimal DOM for running the merge page's scripts in a VM context: only what `merge.js` and `tooltip.js` touch on
+// load, while editing the result and under the pointer, from the renderer's well-formed output. Offsets inside ranges count characters of
 // the page's text, as a browser's do; connectors are never drawn, as nothing here depends on them.
 
 const MEDIA_ROOT = path.join(__dirname, "..", "..", "media");
 /** The scripts the merge page loads, in its order; they share one global scope. */
-const CLIENT_SOURCES = ["diffGeometry.js", "mergeLines.js", "overviewRuler.js", "merge.js"].map((name) => fs.readFileSync(path.join(MEDIA_ROOT, name), "utf8"));
+const CLIENT_SOURCES = ["diffGeometry.js", "mergeLines.js", "overviewRuler.js", "tooltip.js", "merge.js"].map((name) => fs.readFileSync(path.join(MEDIA_ROOT, name), "utf8"));
 
 const VOID_TAGS = new Set(["meta", "link", "input", "br", "img", "hr"]);
 const TOKEN_PATTERN = /<!--[\s\S]*?-->|<!DOCTYPE[^>]*>|<\/([a-zA-Z0-9]+)\s*>|<([a-zA-Z0-9]+)((?:\s+[a-zA-Z_:][-a-zA-Z0-9_:.]*(?:="[^"]*")?)*)\s*(\/?)>/g;
@@ -17,6 +17,20 @@ const ATTRIBUTE_PATTERN = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)(?:="([^"]*)")?/g;
 const SELECTOR_PATTERN = /^([a-z0-9]*)((?:\.[-\w]+)*)(?:\[([-\w]+)\])?$/;
 const LINE_HEIGHT = 18;
 const SHOW_TEXT = 4;
+const ELEMENT_NODE = 1;
+
+export interface FakeRect {
+  readonly top: number;
+  readonly bottom: number;
+  readonly left: number;
+  readonly right: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export function rect(left: number, top: number, width: number, height: number): FakeRect {
+  return { top, bottom: top + height, left, right: left + width, width, height };
+}
 
 type Listener = (event: FakeEvent) => void;
 
@@ -88,12 +102,15 @@ export class FakeText extends FakeNode {
 }
 
 export class FakeElement extends FakeNode {
+  readonly nodeType = ELEMENT_NODE;
   readonly childNodes: FakeNode[] = [];
   clientHeight = 0;
   scrollHeight = 0;
   inert = false;
   tabIndex = 0;
   readonly style: Record<string, string> = {};
+  /** The box `getBoundingClientRect` reports: a line's height at the page's top left unless a test places it. */
+  box: FakeRect = rect(0, 0, 100, LINE_HEIGHT);
 
   constructor(readonly owner: FakeDocument | null, readonly tagName: string, readonly attributes: Map<string, string>) {
     super();
@@ -103,6 +120,18 @@ export class FakeElement extends FakeNode {
 
   get id(): string {
     return this.attributes.get("id") ?? "";
+  }
+
+  set id(id: string) {
+    this.attributes.set("id", id);
+  }
+
+  get isConnected(): boolean {
+    let root: FakeNode = this;
+    while (root.parent) {
+      root = root.parent;
+    }
+    return root instanceof FakeDocument;
   }
 
   get scrollTop(): number {
@@ -154,12 +183,16 @@ export class FakeElement extends FakeNode {
     }
   }
 
-  get title(): string {
-    return this.attributes.get("title") ?? "";
+  get hidden(): boolean {
+    return this.attributes.has("hidden");
   }
 
-  set title(title: string) {
-    this.attributes.set("title", title);
+  set hidden(isHidden: boolean) {
+    if (isHidden) {
+      this.attributes.set("hidden", "");
+    } else {
+      this.attributes.delete("hidden");
+    }
   }
 
   get textContent(): string {
@@ -173,6 +206,18 @@ export class FakeElement extends FakeNode {
 
   setAttribute(name: string, value: string): void {
     this.attributes.set(name, value);
+  }
+
+  getAttribute(name: string): string | null {
+    return this.attributes.get(name) ?? null;
+  }
+
+  hasAttribute(name: string): boolean {
+    return this.attributes.has(name);
+  }
+
+  removeAttribute(name: string): void {
+    this.attributes.delete(name);
   }
 
   append(...nodes: (FakeNode | string)[]): void {
@@ -249,8 +294,8 @@ export class FakeElement extends FakeNode {
     this.owner!.activeElement = null;
   }
 
-  getBoundingClientRect(): { readonly top: number; readonly height: number } {
-    return { top: 0, height: LINE_HEIGHT };
+  getBoundingClientRect(): FakeRect {
+    return this.box;
   }
 
   setPointerCapture(): void {}
@@ -270,6 +315,8 @@ interface FakeMutationRecord {
 
 class FakeDocument extends FakeElement {
   activeElement: FakeElement | null = null;
+  /** The element under the pointer, which `elementFromPoint` reports wherever it is asked. */
+  pointed: FakeElement | null = null;
   /** Whether the webview has focus, as `hasFocus()` tells the page. */
   isFocused = true;
   /** Changes the browser made that the page's observer has not taken yet. */
@@ -293,6 +340,10 @@ class FakeDocument extends FakeElement {
 
   getElementById(id: string): FakeElement | null {
     return this.descendants().find((element) => element.id === id) ?? null;
+  }
+
+  elementFromPoint(): FakeElement | null {
+    return this.pointed;
   }
 
   createElement(tagName: string): FakeElement {
@@ -481,6 +532,8 @@ class FakeTextWalker {
 
 class FakeWindow extends FakeEventTarget {
   readonly selection = new FakeSelection();
+  readonly innerWidth = 800;
+  readonly innerHeight = 600;
 
   getSelection(): FakeSelection {
     return this.selection;
@@ -496,7 +549,10 @@ class FakeWindow extends FakeEventTarget {
   }
 }
 
-/** Hands the page the changes the browser made in the current task; the page's own changes are not recorded. */
+/**
+ * Hands the page the changes the browser made in the current task; the page's own changes are not recorded. Delivers
+ * nothing to a callback: `tooltip.js` then misses re-rendered tooltips, which its History tests cover.
+ */
 class FakeMutationObserver {
   private observed: FakeElement | null = null;
 
@@ -573,6 +629,9 @@ export class MergePage {
       }),
       document: this.document,
       window: this.window,
+      // Looked up at each call, so Vitest's fake timers drive the tooltip's hover delay.
+      setTimeout: (callback: () => void, delay: number) => setTimeout(callback, delay),
+      clearTimeout: (handle: ReturnType<typeof setTimeout> | undefined) => clearTimeout(handle),
       // Frames never come, so connectors are never drawn.
       requestAnimationFrame: () => 0,
       MutationObserver: FakeMutationObserver,
@@ -674,6 +733,22 @@ export class MergePage {
   /** The webview's size changes, as when the panel or the window is resized. */
   resize(): void {
     this.window.notify(new FakeEvent("resize", this.window));
+    this.endTask();
+  }
+
+  /** Moves the pointer over `target`, or over nothing, at a point inside the page. */
+  hover(target: FakeElement | null): void {
+    this.document.pointed = target;
+    const dispatcher = target ?? this.document;
+    dispatcher.dispatch(new FakeEvent("pointermove", dispatcher, { clientX: 10, clientY: 10 }));
+    this.endTask();
+  }
+
+  /** Moves the pointer out of the page. */
+  leave(): void {
+    const left = this.document.pointed ?? this.document;
+    this.document.pointed = null;
+    left.dispatch(new FakeEvent("pointerout", left, { relatedTarget: null }));
     this.endTask();
   }
 

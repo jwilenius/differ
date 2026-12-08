@@ -11,6 +11,8 @@ const CONTEXT: TwoWayDiffRenderContext = {
   assets: { styleUri: "https://res/diff.css", scriptUri: "https://res/diff.js", cspSource: "https://res" },
   geometryScriptUri: "https://res/diffGeometry.js",
   overviewRulerScriptUri: "https://res/overviewRuler.js",
+  tooltipScriptUri: "https://res/tooltip.js",
+  tooltipStyleUri: "https://res/tooltip.css",
   nonce: NONCE,
   cspSource: "https://res",
   baseLabel: "1807da6c",
@@ -71,8 +73,8 @@ describe("HtmlTwoWayDiffRenderer", () => {
       `content="default-src 'none'; style-src https://res 'nonce-${NONCE}'; script-src 'nonce-${NONCE}'"`,
     );
     expect(html).toContain(`<style nonce="${NONCE}">`);
-    expect(html).toContain(`<script nonce="${NONCE}" src="https://res/diffGeometry.js"></script>\n<script nonce="${NONCE}" src="https://res/overviewRuler.js"></script>\n<script nonce="${NONCE}" src="https://res/diff.js"></script>`);
-    expect(html).toContain(`<link href="https://res/diff.css" rel="stylesheet">`);
+    expect(html).toContain(`<script nonce="${NONCE}" src="https://res/diffGeometry.js"></script>\n<script nonce="${NONCE}" src="https://res/overviewRuler.js"></script>\n<script nonce="${NONCE}" src="https://res/tooltip.js"></script>\n<script nonce="${NONCE}" src="https://res/diff.js"></script>`);
+    expect(html).toContain(`<link href="https://res/diff.css" rel="stylesheet">\n<link href="https://res/tooltip.css" rel="stylesheet">`);
   });
 
   it("rejects a weak nonce", () => {
@@ -96,8 +98,8 @@ describe("HtmlTwoWayDiffRenderer", () => {
   it("puts each pane's own lines and line numbers in order, gutter facing the strip, numbers out of Ctrl+F's text", () => {
     const html = render("one\ntwo", "one\ntwo\nthree");
 
-    expect(lineOf(html, "base", 1).markup).toBe(`<span class="code"><span class="tk-base-0">two</span></span><span class="num" data-number="2" title="Line 2"></span>`);
-    expect(lineOf(html, "result", 2).markup).toMatch(/^<span class="num" data-number="3" title="[^"]*"><\/span><span class="code">/);
+    expect(lineOf(html, "base", 1).markup).toBe(`<span class="code"><span class="tk-base-0">two</span></span><span class="num" data-number="2" data-tooltip="Line 2"></span>`);
+    expect(lineOf(html, "result", 2).markup).toMatch(/^<span class="num" data-number="3" data-tooltip="[^"]*"><\/span><span class="code">/);
     expect(html.split(`id="scroll-base"`)[1].split(`id="scroll-result"`)[0].match(/class="line[ "]/g)).toHaveLength(2);
   });
 
@@ -135,7 +137,7 @@ describe("HtmlTwoWayDiffRenderer", () => {
     const status = (html: string) => /<span id="status" class="status"[^>]*>(.*?)<\/span>\n/.exec(html)![1];
 
     expect(render("a\nold\nb", "a\nnew\nb\nc")).toMatch(
-      /<span id="status" class="status" role="status" aria-live="polite" title="[^"]*"><span id="current-number">1<\/span> \/ 2 differences<\/span>/,
+      /<span id="status" class="status" role="status" aria-live="polite" data-tooltip="[^"]*"><span id="current-number">1<\/span> \/ 2 differences<\/span>/,
     );
     expect(status(render("a\nold\nb", "a\nnew\nb\nc", { startAt: "last" })))
       .toBe(`<span id="current-number">2</span> / 2 differences`);
@@ -173,7 +175,7 @@ describe("HtmlTwoWayDiffRenderer", () => {
   it("drops the carriage return of CRLF lines so each stays on one row", () => {
     const html = render("a\r\nb\r\n", "a\r\nb\r\n");
 
-    expect(lineOf(html, "base", 0).markup).toBe(`<span class="code"><span class="tk-base-0">a</span></span><span class="num" data-number="1" title="Line 1"></span>`);
+    expect(lineOf(html, "base", 0).markup).toBe(`<span class="code"><span class="tk-base-0">a</span></span><span class="num" data-number="1" data-tooltip="Line 1"></span>`);
     expect(html).not.toContain("\r");
   });
 
@@ -206,7 +208,7 @@ describe("HtmlTwoWayDiffRenderer", () => {
   it("says when there are no differences, with no change number", () => {
     const html = render("same", "same");
 
-    expect(html).toContain(`<span id="status" class="status" role="status" aria-live="polite" title="The two sides have no line differences">No differences</span>`);
+    expect(html).toContain(`<span id="status" class="status" role="status" aria-live="polite" data-tooltip="The two sides have no line differences">No differences</span>`);
     expect(html).not.toContain("current-number");
   });
 
@@ -233,7 +235,7 @@ describe("HtmlTwoWayDiffRenderer", () => {
   });
 
   it("puts the overview ruler after the right pane, hidden from screen readers like a scrollbar", () => {
-    expect(render("a", "b")).toMatch(/id="current-result" hidden aria-hidden="true"><\/div><\/div><\/div>\s*<div class="overview" id="overview" aria-hidden="true" title="[^"]+"><\/div>/);
+    expect(render("a", "b")).toMatch(/id="current-result" hidden aria-hidden="true"><\/div><\/div><\/div>\s*<div class="overview" id="overview" aria-hidden="true" data-tooltip="[^"]+"><\/div>/);
   });
 
   it("has a polite live region for the file-step hint", () => {
@@ -241,59 +243,73 @@ describe("HtmlTwoWayDiffRenderer", () => {
   });
 
   describe("tooltips", () => {
-    /** The `title` of the first element carrying `marker` in its opening tag. */
-    function titleOf(html: string, marker: string): string {
+    /** The `data-tooltip` of the first element carrying `marker` in its opening tag. */
+    function tooltipOf(html: string, marker: string): string {
       const tag = new RegExp(`<[^>]*${marker}[^>]*>`).exec(html)![0];
-      return /title="([^"]*)"/.exec(tag)![1];
+      return / data-tooltip="([^"]*)"/.exec(tag)![1];
     }
 
     it("says which difference the status marks and how to move between them", () => {
-      expect(titleOf(render("a\nold\nb", "a\nnew\nb\nc"), `id="status"`))
+      expect(tooltipOf(render("a\nold\nb", "a\nnew\nb\nc"), `id="status"`))
         .toBe("Difference 1 of 2 is marked; F7 / Shift+F7 or ↓/↑ go to the next / previous");
-      expect(titleOf(render("a\nold\nb", "a\nnew\nb\nc", { startAt: "last" }), `id="status"`))
+      expect(tooltipOf(render("a\nold\nb", "a\nnew\nb\nc", { startAt: "last" }), `id="status"`))
         .toBe("Difference 2 of 2 is marked; F7 / Shift+F7 or ↓/↑ go to the next / previous");
     });
 
     it("names each pane's side and label and shows its full path, which the header may cut short", () => {
       const html = render("a", "b", { resultPath: "src/deeply/nested/folder/a.ts" });
 
-      expect(titleOf(html, `class="pane-header pane-base"`)).toBe("Left side: 1807da6c\nsrc/a.ts");
-      expect(titleOf(html, `class="pane-header pane-result"`)).toBe("Right side: 2 selected commits\nsrc/deeply/nested/folder/a.ts");
+      expect(tooltipOf(html, `class="pane-header pane-base"`)).toBe("Left side: 1807da6c\nsrc/a.ts");
+      expect(tooltipOf(html, `class="pane-header pane-result"`)).toBe("Right side: 2 selected commits\nsrc/deeply/nested/folder/a.ts");
     });
 
     it("escapes the labels and paths in the pane headers' tooltips", () => {
       const html = render("a", "b", { baseLabel: `"><b>`, basePath: `a"b` });
 
-      expect(titleOf(html, `class="pane-header pane-base"`)).toBe("Left side: &quot;&gt;&lt;b&gt;\na&quot;b");
+      expect(tooltipOf(html, `class="pane-header pane-base"`)).toBe("Left side: &quot;&gt;&lt;b&gt;\na&quot;b");
     });
 
     it("numbers each gutter line and names the difference a changed line is part of", () => {
       const html = render("a\nold\nb\ngone\nc", "a\nnew\nb\nc\nadded");
-      const numberTitle = (side: "base" | "result", index: number) => /title="([^"]*)"/.exec(lineOf(html, side, index).markup)![1];
+      const numberTooltip = (side: "base" | "result", index: number) => /data-tooltip="([^"]*)"/.exec(lineOf(html, side, index).markup)![1];
 
-      expect(numberTitle("base", 0)).toBe("Line 1");
-      expect(numberTitle("base", 1)).toBe("Line 2, in difference 1 of 3 (modified)");
-      expect(numberTitle("base", 3)).toBe("Line 4, in difference 2 of 3 (deleted)");
-      expect(numberTitle("result", 3)).toBe("Line 4");
-      expect(numberTitle("result", 4)).toBe("Line 5, in difference 3 of 3 (added)");
+      expect(numberTooltip("base", 0)).toBe("Line 1");
+      expect(numberTooltip("base", 1)).toBe("Line 2, in difference 1 of 3 (modified)");
+      expect(numberTooltip("base", 3)).toBe("Line 4, in difference 2 of 3 (deleted)");
+      expect(numberTooltip("result", 3)).toBe("Line 4");
+      expect(numberTooltip("result", 4)).toBe("Line 5, in difference 3 of 3 (added)");
     });
 
     it("offers an unchecked Wrap lines checkbox with a tooltip just before the status", () => {
       const html = render("a", "b");
 
-      expect(html).toMatch(/<label class="wrap-toggle" title="[^"]+"><input type="checkbox" id="wrap-lines"> Wrap lines<\/label>\s*<span id="status"/);
-      expect(titleOf(html, `class="wrap-toggle"`)).toBe("Wrap long lines to the pane width on both sides, keeping the sides aligned");
+      expect(html).toMatch(/<label class="wrap-toggle" data-tooltip="[^"]+"><input type="checkbox" id="wrap-lines"> Wrap lines<\/label>\s*<span id="status"/);
+      expect(tooltipOf(html, `class="wrap-toggle"`)).toBe("Wrap long lines to the pane width on both sides, keeping the sides aligned");
     });
 
     it("says what clicking and dragging on the overview ruler do", () => {
-      expect(titleOf(render("a", "b"), `id="overview"`)).toBe("Overview of changes: click to jump there, or drag the shaded box to scroll");
+      expect(tooltipOf(render("a", "b"), `id="overview"`)).toBe("Overview of changes: click to jump there, or drag the shaded box to scroll");
     });
 
     it("gives every toolbar button a tooltip", () => {
       const buttons = [...render("a", "b").matchAll(/<button[^>]*>/g)].map((match) => match[0]);
 
       expect(buttons).toHaveLength(3);
-      expect(buttons.filter((button) => !/ title="[^"]+"/.test(button))).toEqual([]);
+      expect(buttons.filter((button) => !/ data-tooltip="[^"]+"/.test(button))).toEqual([]);
+    });
+
+    it("gives every pane header, line number and status a tooltip", () => {
+      const html = render("a\nold\nb", "a\nnew\nb\nc");
+      const controls = [...html.matchAll(/<(?:div class="pane-header|span class="num"|span id="status")[^>]*>/g)].map((match) => match[0]);
+
+      expect(controls).toHaveLength(10);
+      expect(controls.filter((tag) => !/ data-tooltip="[^"]+"/.test(tag))).toEqual([]);
+    });
+
+    it("leaves no native title tooltip, which macOS webviews show unreliably", () => {
+      for (const html of [render("a\nold\nb", "a\nnew\nb\nc"), render("same", "same", { fileList: { hasPrevious: true, hasNext: true } })]) {
+        expect(html).not.toMatch(/\stitle=/);
+      }
     });
   });
 });

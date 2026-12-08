@@ -3,10 +3,12 @@ import { acceptSide, startMerge, tallyMerge, type MergeState } from "../model/me
 import { describeMerge } from "../model/mergeView";
 import type { HighlightedText } from "../model/syntaxTokens";
 import { HtmlMergeViewRenderer } from "../render/html/mergeViewRenderer";
-import { MergePage, type FakeElement, type FakeNode, type FakeText, type PostedMessage } from "./mergeClientFixture";
+import { MergePage, rect, type FakeElement, type FakeNode, type FakeText, type PostedMessage } from "./mergeClientFixture";
 
 const PAGE = 3;
 const EDIT_DEBOUNCE_MS = 400;
+/** The tooltip's hover delay, about VS Code's. */
+const TOOLTIP_DELAY_MS = 500;
 // A left insertion before b, a right change of c, and a right addition at the end: none conflict.
 const BASE = "a\nb\nc\nd";
 const LEFT = "a\nX\nb\nc\nd";
@@ -501,7 +503,7 @@ describe("merge client tooltips", () => {
     const controls = [...page.document.querySelectorAll("button"), ...page.document.querySelectorAll(".pane-header")];
 
     expect(controls.length).toBeGreaterThan(10);
-    expect(controls.filter((control) => control.title === "")).toEqual([]);
+    expect(controls.filter((control) => control.dataset.tooltip === undefined)).toEqual([]);
   });
 
   it("says why Prev and Next are disabled when nothing is left to resolve", () => {
@@ -509,14 +511,14 @@ describe("merge client tooltips", () => {
 
     for (const button of navigationButtons(page)) {
       expect(button.disabled).toBe(true);
-      expect(button.title).toBe("No unresolved changes to go to");
+      expect(button.dataset.tooltip).toBe("No unresolved changes to go to");
     }
   });
 
   it("keeps the shortcut tooltips on Prev and Next while changes remain", () => {
     const page = openPage();
 
-    expect(navigationButtons(page).map((button) => [button.disabled, button.title])).toEqual([
+    expect(navigationButtons(page).map((button) => [button.disabled, button.dataset.tooltip])).toEqual([
       [false, "Previous Change (Shift+F7)"],
       [false, "Next Change (F7)"],
     ]);
@@ -528,7 +530,7 @@ describe("merge client tooltips", () => {
     page.click(page.button((button) => button.dataset.accept === "left"));
 
     const buttons = page.document.querySelectorAll("button");
-    expect(buttons.every((button) => button.disabled && button.title === "Unavailable while the merge view updates")).toBe(true);
+    expect(buttons.every((button) => button.disabled && button.dataset.tooltip === "Unavailable while the merge view updates")).toBe(true);
   });
 
   it("numbers result lines in their tooltips after a line split", () => {
@@ -539,7 +541,98 @@ describe("merge client tooltips", () => {
 
     const numbers = page.document.getElementById("scroll-result")!.querySelectorAll(".num");
     expect(numbers.length).toBe(5);
-    expect(numbers.map((number) => number.title)).toEqual(["Line 1", "Line 2", "Line 3", "Line 4", "Line 5"]);
+    expect(numbers.map((number) => number.dataset.tooltip)).toEqual(["Line 1", "Line 2", "Line 3", "Line 4", "Line 5"]);
+    expect(page.document.descendants().filter((element) => element.hasAttribute("title"))).toEqual([]);
+  });
+});
+
+describe("merge client tooltip", () => {
+  function tooltip(page: MergePage): FakeElement {
+    return page.document.getElementById("webview-tooltip")!;
+  }
+
+  /** The text the tooltip shows, or null while it is hidden. */
+  function shown(page: MergePage): string | null {
+    return tooltip(page).hidden ? null : tooltip(page).textContent;
+  }
+
+  function hoverUntilShown(page: MergePage, target: FakeElement): void {
+    page.hover(target);
+    vi.advanceTimersByTime(TOOLTIP_DELAY_MS);
+  }
+
+  function acceptButton(page: MergePage): FakeElement {
+    return page.document.getElementById("scroll-left")!.querySelector("button.act.apply")!;
+  }
+
+  it("shows a pane header's tooltip once the pointer has rested on it for the hover delay", () => {
+    const page = openPage();
+
+    page.hover(page.document.querySelector("div.pane-result")!);
+    vi.advanceTimersByTime(TOOLTIP_DELAY_MS - 1);
+    expect(shown(page)).toBeNull();
+    vi.advanceTimersByTime(1);
+
+    expect(shown(page)).toBe("The result, editable: a.ts\nApply writes it to this file");
+    expect(tooltip(page).getAttribute("role")).toBe("tooltip");
+  });
+
+  it("shows the tooltip of a result line's number", () => {
+    const page = openPage();
+
+    hoverUntilShown(page, page.document.getElementById("scroll-result")!.querySelectorAll(".num")[2]!);
+
+    expect(shown(page)).toBe("Line 3");
+  });
+
+  it("shows a disabled button's tooltip", () => {
+    const page = openPage(acceptSide(startMerge(BASE, LEFT, RIGHT), "left"));
+
+    hoverUntilShown(page, page.document.getElementById("next")!);
+
+    expect(shown(page)).toBe("No unresolved changes to go to");
+  });
+
+  it("shows a change's gutter button tooltip and hides it as its pane scrolls", () => {
+    const page = openPage();
+    hoverUntilShown(page, acceptButton(page));
+    expect(shown(page)).toBe("Accept left change 1: apply it to the result");
+
+    page.scroll(page.document.getElementById("scroll-left")!, 18);
+
+    expect(shown(page)).toBeNull();
+  });
+
+  it("hides when the button is clicked, and stays hidden while the pointer rests on it", () => {
+    const page = openPage();
+    const next = page.document.getElementById("next")!;
+    hoverUntilShown(page, next);
+
+    page.click(next);
+    page.hover(next);
+    vi.advanceTimersByTime(TOOLTIP_DELAY_MS);
+
+    expect(shown(page)).toBeNull();
+  });
+
+  it("hides when the pointer leaves the page", () => {
+    const page = openPage();
+    hoverUntilShown(page, page.document.getElementById("apply")!);
+
+    page.leave();
+
+    expect(shown(page)).toBeNull();
+  });
+
+  it("keeps a tooltip near the page's right edge inside the page", () => {
+    const page = openPage();
+    const apply = page.document.getElementById("apply")!;
+    apply.box = rect(760, 570, 36, 24);
+    tooltip(page).box = rect(0, 0, 120, 24);
+
+    hoverUntilShown(page, apply);
+
+    expect(tooltip(page).style).toMatchObject({ left: "676px", top: "542px" });
   });
 });
 
@@ -682,6 +775,6 @@ describe("merge overview ruler", () => {
   });
 
   it("says what clicking and dragging on it do", () => {
-    expect(openPage().document.getElementById("overview")!.title).toBe("Overview of changes: click to jump there, or drag the shaded box to scroll");
+    expect(openPage().document.getElementById("overview")!.dataset.tooltip).toBe("Overview of changes: click to jump there, or drag the shaded box to scroll");
   });
 });

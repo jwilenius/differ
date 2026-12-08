@@ -4,7 +4,7 @@ import type { FakeElement, FakeRect, FakeWebview } from "./historyClientFixture"
 
 /** The client's hover delay, about VS Code's. */
 const SHOW_DELAY_MS = 500;
-const TOOLTIP_ID = "history-tooltip";
+const TOOLTIP_ID = "webview-tooltip";
 
 function tooltip(webview: FakeWebview): FakeElement {
   return webview.element(TOOLTIP_ID);

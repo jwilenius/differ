@@ -257,7 +257,6 @@ class FakeElement {
   checked = false;
   hidden = false;
   textContent = "";
-  title = "";
   className = "";
   /** How often `replaceChildren` redrew the element. */
   redraws = 0;
@@ -944,7 +943,7 @@ describe("diff client file steps", () => {
     document.fire("keydown", { key: "F7" });
     vi.advanceTimersByTime(STEP_WINDOW_MS * 2);
     expect(elements["file-step"].textContent).toBe(OPENING_NEXT_HINT);
-    expect(elements["file-step"].title).toBe("Reading the next files of the Changed files list for one with differences to show");
+    expect(elements["file-step"].dataset.tooltip).toBe("Reading the next files of the Changed files list for one with differences to show");
     document.fire("keydown", { key: "F7" });
     window.fire("message", { data: { type: "fileStepEnded", page: PAGE + 1, direction: "next" } });
     expect(elements["file-step"].textContent).toBe(OPENING_NEXT_HINT);
@@ -962,7 +961,7 @@ describe("diff client file steps", () => {
     document.fire("keydown", { key: "F7", shiftKey: true });
 
     expect(elements["file-step"].textContent).toBe(OPENING_PREVIOUS_HINT);
-    expect(elements["file-step"].title).toBe("Reading the previous files of the Changed files list for one with differences to show");
+    expect(elements["file-step"].dataset.tooltip).toBe("Reading the previous files of the Changed files list for one with differences to show");
   });
 
   it("drops the opening hint when a step ends without opening a file here, and offers the file again", () => {
@@ -973,7 +972,7 @@ describe("diff client file steps", () => {
     document.fire("keydown", { key: "F7" });
     window.fire("message", { data: { type: "fileStepEnded", page: PAGE, direction: "next" } });
     expect(elements["file-step"].textContent).toBe("");
-    expect(elements["file-step"].title).toBe("");
+    expect(elements["file-step"].dataset.tooltip).toBeUndefined();
     document.fire("keydown", { key: "F7" });
 
     expect(elements["file-step"].textContent).toBe(NEXT_HINT);
@@ -1129,14 +1128,14 @@ describe("diff client tooltips", () => {
 
   it("says in the status's tooltip which difference is marked as F7 and the buttons move it", () => {
     const { elements, document } = startClient();
-    expect(elements.status.title).toBe("Difference 1 of 3 is marked; F7 / Shift+F7 or ↓/↑ go to the next / previous");
+    expect(elements.status.dataset.tooltip).toBe("Difference 1 of 3 is marked; F7 / Shift+F7 or ↓/↑ go to the next / previous");
 
     document.fire("keydown", { key: "F7" });
-    expect(elements.status.title).toBe(MARKED_SECOND);
+    expect(elements.status.dataset.tooltip).toBe(MARKED_SECOND);
 
     elements.next.fire("click");
     elements.prev.fire("click");
-    expect(elements.status.title).toBe(MARKED_SECOND);
+    expect(elements.status.dataset.tooltip).toBe(MARKED_SECOND);
   });
 
   it("says no difference is marked after restoring a re-render's scroll offsets", () => {
@@ -1146,21 +1145,21 @@ describe("diff client tooltips", () => {
 
     const after = startClient(BLOCKS, { state: before.savedState() });
 
-    expect(after.elements.status.title).toBe("3 differences, none marked since the view was redrawn; F7 or ↓ goes to the next");
+    expect(after.elements.status.dataset.tooltip).toBe("3 differences, none marked since the view was redrawn; F7 or ↓ goes to the next");
   });
 
   it("says why the navigation buttons are disabled when there are no differences", () => {
     const { elements } = startClient([]);
 
-    expect(elements.prev.title).toBe("No differences to go to");
-    expect(elements.next.title).toBe("No differences to go to");
+    expect(elements.prev.dataset.tooltip).toBe("No differences to go to");
+    expect(elements.next.dataset.tooltip).toBe("No differences to go to");
   });
 
   it("leaves the navigation buttons' own tooltips while there are differences", () => {
     const { elements } = startClient();
 
-    expect(elements.prev.title).toBe("");
-    expect(elements.next.title).toBe("");
+    expect(elements.prev.dataset.tooltip).toBeUndefined();
+    expect(elements.next.dataset.tooltip).toBeUndefined();
   });
 
   it("explains the file-step hint while it shows and drops the tooltip with it", () => {
@@ -1169,10 +1168,10 @@ describe("diff client tooltips", () => {
     const hint = elements["file-step"];
 
     document.fire("keydown", { key: "F7", shiftKey: true });
-    expect(hint.title).toBe("Press Shift+F7 again within 2.5 seconds to open the previous file of the Changed files list at its last difference");
+    expect(hint.dataset.tooltip).toBe("Press Shift+F7 again within 2.5 seconds to open the previous file of the Changed files list at its last difference");
 
     vi.advanceTimersByTime(2_500);
-    expect(hint.title).toBe("");
+    expect(hint.dataset.tooltip).toBeUndefined();
   });
 
   it("explains the hints at either end of the file list", () => {
@@ -1181,13 +1180,13 @@ describe("diff client tooltips", () => {
     const hint = elements["file-step"];
 
     document.fire("keydown", { key: "F7" });
-    expect(hint.title).toBe("Press F7 again within 2.5 seconds to open the next file of the Changed files list at its first difference");
+    expect(hint.dataset.tooltip).toBe("Press F7 again within 2.5 seconds to open the next file of the Changed files list at its first difference");
 
     for (let step = 0; step < 3; step++) {
       document.fire("keydown", { key: "F7", shiftKey: true });
     }
     expect(hint.textContent).toBe("No previous files");
-    expect(hint.title).toBe("No earlier file of the Changed files list has differences to show");
+    expect(hint.dataset.tooltip).toBe("No earlier file of the Changed files list has differences to show");
   });
 
   it("explains the hint after the last file's last change", () => {
@@ -1195,7 +1194,7 @@ describe("diff client tooltips", () => {
 
     document.fire("keydown", { key: "F7" });
 
-    expect(elements["file-step"].title).toBe("No later file of the Changed files list has differences to show");
+    expect(elements["file-step"].dataset.tooltip).toBe("No later file of the Changed files list has differences to show");
   });
 });
 

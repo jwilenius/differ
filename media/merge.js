@@ -257,7 +257,7 @@
     scrollers.result.inert = true;
     for (const button of document.querySelectorAll("button")) {
       button.disabled = true;
-      button.title = "Unavailable while the merge view updates";
+      button.dataset.tooltip = "Unavailable while the merge view updates";
     }
   }
 
@@ -690,7 +690,7 @@
     for (let index = start; index < lines.length; index++) {
       const number = lines[index].querySelector(".num");
       number.textContent = String(index + 1);
-      number.title = `Line ${index + 1}`;
+      number.dataset.tooltip = `Line ${index + 1}`;
       lines[index].querySelector(".code").dataset.line = String(index);
     }
   }
@@ -931,7 +931,7 @@
   if (unresolved.length === 0) {
     for (const button of [document.getElementById("prev"), document.getElementById("next")]) {
       button.disabled = true;
-      button.title = "No unresolved changes to go to";
+      button.dataset.tooltip = "No unresolved changes to go to";
     }
   }
   const saved = vscode.getState();

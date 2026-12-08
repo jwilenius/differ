@@ -20,5 +20,5 @@ export function escapeHtml(text: string): string {
  * the visible part; pointer only, as a scrollbar is.
  */
 export function renderOverviewRuler(): string {
-  return `<div class="overview" id="overview" aria-hidden="true" title="Overview of changes: click to jump there, or drag the shaded box to scroll"></div>`;
+  return `<div class="overview" id="overview" aria-hidden="true" data-tooltip="Overview of changes: click to jump there, or drag the shaded box to scroll"></div>`;
 }

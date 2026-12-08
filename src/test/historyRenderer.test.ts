@@ -59,6 +59,7 @@ function makeContext(overrides: Partial<HistoryRenderContext> = {}): HistoryRend
     fuzzyMatchScriptUri: "res://fuzzyMatch.js",
     branchFilterScriptUri: "res://branchFilter.js",
     tooltipScriptUri: "res://tooltip.js",
+    tooltipStyleUri: "res://tooltip.css",
     nonce: NONCE,
     repositories: [{ id: "repo-1", name: "differ", path: "/work/differ" }],
     activeRepositoryId: "repo-1",
@@ -586,6 +587,7 @@ describe("HtmlHistoryRenderer", () => {
 <script nonce="${NONCE}" src="res://tooltip.js"></script>
 <script nonce="${NONCE}" src="res://history.js"></script>`);
     expect(html.match(/<script/g)).toHaveLength(4);
+    expect(html).toContain(`<link href="res://history.css" rel="stylesheet">\n<link href="res://tooltip.css" rel="stylesheet">`);
     expect(html).not.toMatch(/\son[a-z]+=/i);
     expect(html).not.toMatch(/\sstyle=/i);
     expect(() => new HtmlHistoryRenderer().render(makeState(), makeContext({ nonce: "x'; script-src *" }))).toThrow();

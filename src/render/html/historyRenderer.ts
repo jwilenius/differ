@@ -86,6 +86,8 @@ export interface HistoryRenderContext extends HistoryPageContext {
   readonly branchFilterScriptUri: string;
   /** `tooltip.js`, which shows each element's `data-tooltip` text in place of a native `title` tooltip. */
   readonly tooltipScriptUri: string;
+  /** `tooltip.css`, which styles those tooltips. */
+  readonly tooltipStyleUri: string;
   readonly nonce: string;
 }
 
@@ -305,6 +307,7 @@ export class HtmlHistoryRenderer {
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="${escapeHtml(csp)}">
 <link href="${escapeHtml(assets.styleUri)}" rel="stylesheet">
+<link href="${escapeHtml(context.tooltipStyleUri)}" rel="stylesheet">
 <title>Git History</title>
 </head>
 <body data-history="${escapeHtml(JSON.stringify(createPublicState(state, context)))}">

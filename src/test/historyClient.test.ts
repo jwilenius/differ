@@ -226,6 +226,7 @@ describe("history client", () => {
         fuzzyMatchScriptUri: "m",
         branchFilterScriptUri: "b",
         tooltipScriptUri: "t",
+        tooltipStyleUri: "u",
         nonce: NONCE,
         repositories: [],
         activeRepositoryId: null,

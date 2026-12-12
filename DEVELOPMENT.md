@@ -103,6 +103,8 @@ src/host/    VS Code wiring: webview panels, commands, message validation
 | `src/render/html/twoWayDiffRenderer.ts`        | IntelliJ-style two-pane diff HTML with token colors                 |
 | `src/highlight/`                               | TextMate tokenizing and theme resolution (no VS Code import)        |
 | `src/host/vscode/syntaxHighlighting.ts`        | Finds grammars and the active theme among installed extensions      |
+| `src/host/vscode/viewHighlighting.ts`          | Bounded wait for a view's token colors, the rest in the background  |
+| `src/host/vscode/pageUpdates.ts`               | Holds color updates until the diff or merge page is ready           |
 | `src/host/vscode/twoWayDiffPanel.ts`           | The reusable diff tab and its native-diff fallback                  |
 | `src/git/gitWorkingChanges.ts`                 | Index ↔ working tree and HEAD ↔ index versions of a file            |
 | `src/host/vscode/scmChangeCommands.ts`         | Source Control commands opening uncommitted changes in the tab      |
@@ -112,12 +114,13 @@ src/host/    VS Code wiring: webview panels, commands, message validation
 | `media/tooltip.js`                             | Page tooltips: `data-tooltip` text in a hover-styled element        |
 | `media/tooltip.css`                            | Tooltip style shared by the history, diff and merge pages           |
 | `media/overviewRuler.js`                       | Overview ruler of the diff and merge views: marks, scroll box       |
+| `media/codeCells.js`                           | Recolors lines of the diff and merge views, keeps the selection     |
 | `media/grammars/`                              | Fallback grammars: VS Code's grammar-only built-ins + manifest      |
 | `media/themes/`                                | Fallback color themes: VS Code's `theme-defaults` themes            |
 
 `media/*.js` is plain browser script, not bundled: each loads by its own `<script nonce>` tag under the webview CSP, and tests run it in a `vm` context with a fake DOM (`src/test/historyClientFixture.ts`).
 The history page loads `fuzzyMatch.js`, `branchFilter.js`, `tooltip.js`, `history.js`, in that order.
-The diff page loads `diffGeometry.js`, `overviewRuler.js`, `tooltip.js`, `diff.js`; the merge page loads `diffGeometry.js`, `mergeLines.js`, `overviewRuler.js`, `tooltip.js`, `merge.js`.
+The diff page loads `diffGeometry.js`, `overviewRuler.js`, `codeCells.js`, `tooltip.js`, `diff.js`; the merge page loads `diffGeometry.js`, `mergeLines.js`, `overviewRuler.js`, `codeCells.js`, `tooltip.js`, `merge.js`.
 History, diff and merge markup carry tooltip text in `data-tooltip`, not `title`: native tooltips are unreliable in macOS webviews, so `tooltip.js` draws its own, styled by `tooltip.css`.
 Scripts that change a tooltip set `dataset.tooltip`.
 Select options keep `title`, because their open list is drawn outside the page.
@@ -132,6 +135,22 @@ Tests:
 `fuzzyMatch.js` (after [fzy](https://github.com/jhawthorn/fzy/blob/master/ALGORITHM.md), MIT) decides a match in one greedy pass per branch and picks the letters to mark (word starts, camelCase, runs) only for rendered options.
 It exposes one frozen global, `fuzzyMatch` → `{ foldForMatch, isFuzzyMatch, fuzzyMatchRanges }`, which `branchFilter.js` reads at call time.
 Both passes compare the same per-character lower-cased code points (`İ` folds to two, `Σ` always to `σ`), so a branch is listed exactly when its marks can be found.
+
+The diff and merge views wait a bounded time for their token colors, and `viewHighlighting.ts` holds both limits.
+The wait ends 2 seconds after the first text starts to tokenize, so loading a grammar does not count, or 3 seconds after the view asked for its colors.
+The view then shows the remaining lines plain, and the highlighting continues in the background.
+When it finishes, the host sends a `recolor` message with the new style sheet and the markup of only the lines that changed.
+The merge result gets its colors in a `highlight` message instead, which the page applies only to lines whose text is still the same.
+Closing the view, showing other content in it, and a theme change cancel the background work.
+When a grammar or a theme fails, the view shows plain text and does not start again by itself.
+The merge view tries again when an edit or an action needs new colors, and it logs each reason only once.
+The **jw-differ History** output channel logs how many lines a view showed plain, when the background work completed or failed, and each text that is over the 500,000-character limit.
+
+A merge page is read-only when it loads, and it sends `ready` to the host.
+The host answers with `unlock` when the page shows the current merge.
+Undo and redo steps that the user asks for before that wait for `unlock`.
+A page that moves to another window starts again from its first HTML, which can lack later edits.
+The host then replaces the page without `unlock`, so no text can be typed into a page that is about to be replaced.
 
 Working changes are the pseudo-commits `working:staged` and `working:unstaged`; they share selection lists with commit OIDs and always replay after the selected commits.
 Their trees are built in the source working tree (so attributes and clean filters apply) with `GIT_INDEX_FILE` set to a copy of the index in the private replay directory, `GIT_OBJECT_DIRECTORY` set to the private object directory, `GIT_OPTIONAL_LOCKS=0`, and `-c core.fsmonitor=false -c core.useBuiltinFSMonitor=false -c core.splitIndex=false -c index.sparse=false -c core.hooksPath=<missing private directory>`, so writing the index copy runs no `post-index-change` hook.

@@ -1,16 +1,15 @@
 import { randomBytes } from "node:crypto";
 import { stat } from "node:fs/promises";
 import * as vscode from "vscode";
-import { TOKENIZE_TIME_BUDGET_MS, unstyledText, type HighlightOptions } from "../../highlight/textMateHighlighter";
 import { correspondingLine } from "../../model/correspondingLine";
-import type { HighlightedText } from "../../model/syntaxTokens";
 import { buildTwoWayDiff } from "../../model/twoWayDiff";
-import { HtmlTwoWayDiffRenderer, type FileListNeighbours, type StartChange } from "../../render/html/twoWayDiffRenderer";
+import type { RecolorUpdate } from "../../render/html/codeMarkup";
+import { HtmlTwoWayDiffRenderer, recolorDiff, type FileListNeighbours, type StartChange, type TwoWayDiffInput } from "../../render/html/twoWayDiffRenderer";
+import { PageUpdates } from "./pageUpdates";
+import { HighlightFailures, highlightForView, type TextHighlighter, type ViewHighlights } from "./viewHighlighting";
 
 const VIEW_TYPE = "jwDiffer.twoWayDiff";
 const NONCE_BYTES = 16;
-/** How long a panel waits for highlighting, such as a theme file that never finishes reading, before showing plain text. */
-const HIGHLIGHT_TIMEOUT_MS = 3_000;
 /**
  * Settings that change token colours; `SyntaxHighlighting` drops its engine on them before the panel re-highlights.
  * A `workbench.colorTheme` change is left to the active-theme event: the setting changes before the active theme's
@@ -22,11 +21,6 @@ const COLOR_SETTINGS: readonly string[] = ["editor.tokenColorCustomizations"];
  * name.
  */
 const FILE_NAME_LANGUAGE_SCHEME = "jw-differ-file-name";
-
-/** Tokenizes text for one language; implemented by `SyntaxHighlighting`. */
-export interface TextHighlighter {
-  highlight(text: string, languageId: string, options?: HighlightOptions): Promise<HighlightedText>;
-}
 
 /** One side of a comparison: its cached document, the text it serves, and how the header names it. */
 export interface DiffSide {
@@ -75,11 +69,7 @@ export interface TwoWayDiffPanelsOptions {
   readonly mediaRoot: vscode.Uri;
   readonly highlighter: TextHighlighter;
   readonly log: (message: string) => void;
-  /** Defaults to {@link HIGHLIGHT_TIMEOUT_MS}. */
-  readonly highlightTimeoutMs?: number;
 }
-
-type SideHighlights = readonly [base: HighlightedText, result: HighlightedText];
 
 /** The single diff tab and the comparison it currently shows. */
 interface OpenPanel {
@@ -89,6 +79,8 @@ interface OpenPanel {
   page: number;
   /** Directions where a file step from `page` found no file to open; a redraw of the page no longer offers them. */
   noFileDirections: Set<FileDirection>;
+  /** What `page` is sent after its html; replaced along with the html. */
+  updates: PageUpdates;
 }
 
 /**
@@ -100,8 +92,11 @@ export class TwoWayDiffPanels implements vscode.Disposable {
   private isDisposed = false;
   /** Highlighting of the latest `open`; an `open` that finds another one here was superseded. */
   private openHighlighting: AbortController | null = null;
-  /** Highlighting of the latest colour refresh, superseded the same way. */
-  private refreshHighlighting: AbortController | null = null;
+  /**
+   * Highlighting of the comparison shown: what `open` left to finish in the background, or the latest colour refresh,
+   * superseded the same way.
+   */
+  private shownHighlighting: AbortController | null = null;
   /** Counts colour changes, so an `open` that highlighted across one re-highlights after showing. */
   private colorGeneration = 0;
   /** Counts the comparisons shown, numbering their pages. */
@@ -123,26 +118,30 @@ export class TwoWayDiffPanels implements vscode.Disposable {
   }
 
   /**
-   * Highlights both sides, then shows them; highlighting problems fall back to unstyled text. Releases the request at
-   * once when shut down or superseded by a later `open` meanwhile; rejects, leaving the tab as it was, when rendering fails.
+   * Highlights both sides, then shows them; lines not highlighted in time show plain and are coloured once they are,
+   * and highlighting problems fall back to unstyled text. Releases the request at once when shut down or superseded by
+   * a later `open` meanwhile; rejects when rendering fails, leaving the tab as it was, though lines still plain then
+   * stay plain.
    */
   async open(request: TwoWayDiffRequest): Promise<void> {
     this.openHighlighting?.abort();
-    // The shown comparison is about to be replaced, so its re-highlighting is wasted work.
-    this.refreshHighlighting?.abort();
-    this.refreshHighlighting = null;
+    // The shown comparison is about to be replaced, so highlighting it further is wasted work.
+    this.cancelShownHighlighting();
     const highlighting = new AbortController();
     this.openHighlighting = highlighting;
     const generation = this.colorGeneration;
 
-    const highlights = await this.highlightSides(request, highlighting);
+    const view = await this.highlightSides(request, highlighting.signal);
     const isSuperseded = this.openHighlighting !== highlighting;
     if (this.isDisposed || isSuperseded) {
       request.release();
       return;
     }
     this.openHighlighting = null;
-    this.show(request, highlights);
+    // A colour change meanwhile began to refresh the comparison this one replaces.
+    this.cancelShownHighlighting();
+    this.shownHighlighting = highlighting;
+    this.show(request, view);
     if (generation !== this.colorGeneration) {
       void this.refresh();
     }
@@ -152,18 +151,24 @@ export class TwoWayDiffPanels implements vscode.Disposable {
     this.isDisposed = true;
     this.subscriptions.forEach((subscription) => subscription.dispose());
     this.openHighlighting?.abort();
-    this.refreshHighlighting?.abort();
+    this.cancelShownHighlighting();
     this.current?.panel.dispose();
   }
 
-  private show(request: TwoWayDiffRequest, highlights: SideHighlights): void {
+  private cancelShownHighlighting(): void {
+    this.shownHighlighting?.abort();
+    this.shownHighlighting = null;
+  }
+
+  private show(request: TwoWayDiffRequest, view: ViewHighlights): void {
     const page = ++this.pageCount;
     const isNewPanel = this.current === null;
     const open = this.current ?? this.createPanel(request, page);
     const noFileDirections = new Set<FileDirection>();
     try {
-      open.panel.webview.html = this.render(open.panel.webview, request, highlights, page, noFileDirections);
+      this.draw(open, request, view, page, noFileDirections);
     } catch (error) {
+      this.cancelShownHighlighting();
       if (isNewPanel) {
         open.panel.dispose();
       } else {
@@ -197,21 +202,31 @@ export class TwoWayDiffPanels implements vscode.Disposable {
     if (open === null) {
       return;
     }
-    this.refreshHighlighting?.abort();
+    this.cancelShownHighlighting();
     const highlighting = new AbortController();
-    this.refreshHighlighting = highlighting;
+    this.shownHighlighting = highlighting;
 
     const shown = open.request;
-    const highlights = await this.highlightSides(shown, highlighting);
-    const isStale = this.isDisposed || this.refreshHighlighting !== highlighting || this.current !== open || open.request !== shown;
+    const view = await this.highlightSides(shown, highlighting.signal);
+    // Closing the panel and opening another comparison cancel it too.
+    const isStale = this.shownHighlighting !== highlighting;
     if (isStale) {
       return;
     }
     try {
-      open.panel.webview.html = this.render(open.panel.webview, shown, highlights, open.page, open.noFileDirections);
+      this.draw(open, shown, view, open.page, open.noFileDirections);
     } catch (error) {
       this.options.log(`Re-rendering ${shown.title} in the new colours failed. ${messageOf(error)}`);
     }
+  }
+
+  /** Puts `request` on the page as far as it is highlighted, and colours the rest once the background is done with it. */
+  private draw(open: OpenPanel, request: TwoWayDiffRequest, view: ViewHighlights, page: number, noFileDirections: ReadonlySet<FileDirection>): void {
+    const input = diffInputOf(request, view);
+    const updates = new PageUpdates((update) => open.panel.webview.postMessage(update));
+    open.panel.webview.html = this.render(open.panel.webview, request, input, page, noFileDirections);
+    open.updates = updates;
+    void recolorWhenDone(view, input, page, updates);
   }
 
   private createPanel(request: TwoWayDiffRequest, page: number): OpenPanel {
@@ -221,7 +236,7 @@ export class TwoWayDiffPanels implements vscode.Disposable {
       { viewColumn: vscode.ViewColumn.Active, preserveFocus: false },
       { enableScripts: true, enableFindWidget: true, retainContextWhenHidden: true, localResourceRoots: [this.options.mediaRoot] },
     );
-    const open: OpenPanel = { panel, request, page, noFileDirections: new Set() };
+    const open: OpenPanel = { panel, request, page, noFileDirections: new Set(), updates: new PageUpdates(() => undefined) };
     this.current = open;
 
     const messages = panel.webview.onDidReceiveMessage((message: unknown) => this.handleMessage(message, open));
@@ -229,57 +244,35 @@ export class TwoWayDiffPanels implements vscode.Disposable {
       messages.dispose();
       if (this.current === open) {
         this.current = null;
+        this.cancelShownHighlighting();
       }
       open.request.release();
     });
     return open;
   }
 
-  /**
-   * Both sides share one tokenizing budget. Gives up after the highlight timeout, aborting `highlighting` so
-   * tokenizing stops early; any failure falls back to unstyled text.
-   */
-  private async highlightSides(request: TwoWayDiffRequest, highlighting: AbortController): Promise<SideHighlights> {
-    let timer: NodeJS.Timeout | undefined;
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        highlighting.abort();
-        reject(new Error("Highlighting timed out."));
-      }, this.options.highlightTimeoutMs ?? HIGHLIGHT_TIMEOUT_MS);
+  private highlightSides(request: TwoWayDiffRequest, signal: AbortSignal): Promise<ViewHighlights> {
+    return highlightForView({
+      texts: [request.base.text, request.result.text],
+      languageId: languageOf(request.languageUri),
+      highlighter: this.options.highlighter,
+      signal,
+      title: request.title,
+      log: this.options.log,
+      failures: new HighlightFailures(this.options.log),
     });
-    try {
-      return await Promise.race([this.highlightBothSides(request, highlighting.signal), timeout]);
-    } catch (error) {
-      this.options.log(`Syntax highlighting failed for ${request.title}; showing plain text. ${messageOf(error)}`);
-      return [unstyledText(request.base.text), unstyledText(request.result.text)];
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  private async highlightBothSides(request: TwoWayDiffRequest, signal: AbortSignal): Promise<SideHighlights> {
-    const languageId = await languageOf(request.languageUri);
-    const options: HighlightOptions = { signal, deadline: performance.now() + TOKENIZE_TIME_BUDGET_MS };
-    const { highlighter } = this.options;
-    return Promise.all([
-      highlighter.highlight(request.base.text, languageId, options),
-      highlighter.highlight(request.result.text, languageId, options),
-    ]);
   }
 
   private render(
     webview: vscode.Webview,
     request: TwoWayDiffRequest,
-    [baseHighlight, resultHighlight]: SideHighlights,
+    input: TwoWayDiffInput,
     page: number,
     noFileDirections: ReadonlySet<FileDirection>,
   ): string {
     const { base, result } = request;
-    const wordLevel = vscode.workspace.getConfiguration("jwDiffer").get<boolean>("wordLevelHighlighting", true);
-    const diff = buildTwoWayDiff(base.text, result.text, { wordLevel });
-
     return new HtmlTwoWayDiffRenderer().render(
-      { diff, baseText: base.text, resultText: result.text, baseHighlight, resultHighlight },
+      input,
       {
         assets: {
           styleUri: this.mediaUri(webview, "diff.css"),
@@ -288,6 +281,7 @@ export class TwoWayDiffPanels implements vscode.Disposable {
         },
         geometryScriptUri: this.mediaUri(webview, "diffGeometry.js"),
         overviewRulerScriptUri: this.mediaUri(webview, "overviewRuler.js"),
+        codeCellsScriptUri: this.mediaUri(webview, "codeCells.js"),
         tooltipScriptUri: this.mediaUri(webview, "tooltip.js"),
         tooltipStyleUri: this.mediaUri(webview, "tooltip.css"),
         nonce: randomBytes(NONCE_BYTES).toString("base64"),
@@ -309,8 +303,8 @@ export class TwoWayDiffPanels implements vscode.Disposable {
   }
 
   /**
-   * The webview is untrusted input; only `openNative`, `openAdjacentFile` and `openWorkingCopy` need an answer. A
-   * message the page of an earlier comparison sent before it was replaced is dropped: it was meant for that comparison.
+   * The webview is untrusted input; anything but a well-formed message is dropped. So is a message the page of an
+   * earlier comparison sent before it was replaced: it was meant for that comparison.
    */
   private async handleMessage(raw: unknown, open: OpenPanel): Promise<void> {
     const message = parsePanelMessage(raw);
@@ -319,6 +313,8 @@ export class TwoWayDiffPanels implements vscode.Disposable {
     }
     const request = open.request;
     switch (message.type) {
+      case "ready":
+        return open.updates.onReady();
       case "openNative":
         return this.openNative(request);
       case "openAdjacentFile":
@@ -406,11 +402,32 @@ export class TwoWayDiffPanels implements vscode.Disposable {
   }
 }
 
+/** The comparison as its page shows it. */
+function diffInputOf(request: TwoWayDiffRequest, { highlights }: ViewHighlights): TwoWayDiffInput {
+  const baseText = request.base.text;
+  const resultText = request.result.text;
+  const wordLevel = vscode.workspace.getConfiguration("jwDiffer").get<boolean>("wordLevelHighlighting", true);
+  const [baseHighlight, resultHighlight] = highlights;
+  return { diff: buildTwoWayDiff(baseText, resultText, { wordLevel }), baseText, resultText, baseHighlight, resultHighlight };
+}
+
+/** Sends the page drawn from `input` the colours it lacks; nothing when it lacks none, or they failed or were called off. */
+async function recolorWhenDone({ rest }: ViewHighlights, input: TwoWayDiffInput, page: number, updates: PageUpdates): Promise<void> {
+  const complete = await rest;
+  if (complete === null) {
+    return;
+  }
+  const [baseHighlight, resultHighlight] = complete;
+  const update: RecolorUpdate = { type: "recolor", page, panes: recolorDiff(input, baseHighlight, resultHighlight) };
+  updates.add(update);
+}
+
 /**
- * Messages the diff webview sends, each with the number of the page that sent it; `ready` needs no answer. `line`
- * counts the right side's lines from 0.
+ * Messages the diff webview sends, each with the number of the page that sent it; `ready` says the page takes
+ * messages. `line` counts the right side's lines from 0.
  */
 type PanelMessage = { readonly page: number } & (
+  | { readonly type: "ready" }
   | { readonly type: "openNative" }
   | { readonly type: "openAdjacentFile"; readonly direction: FileDirection }
   | { readonly type: "openWorkingCopy"; readonly line: number }
@@ -429,7 +446,7 @@ function parsePanelMessage(raw: unknown): PanelMessage | null {
   if (typeof page !== "number") {
     return null;
   }
-  if (type === "openNative") {
+  if (type === "ready" || type === "openNative") {
     return { type, page };
   }
   if (type === "openWorkingCopy") {

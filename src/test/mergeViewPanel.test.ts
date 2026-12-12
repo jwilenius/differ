@@ -6,7 +6,8 @@ import * as vscode from "vscode";
 import { listUnmergedEntries } from "../git/gitConflictedFiles";
 import { type HighlightOptions, unstyledText } from "../highlight/textMateHighlighter";
 import { MergeViewPanel } from "../host/vscode/mergeViewPanel";
-import type { TextHighlighter } from "../host/vscode/twoWayDiffPanel";
+import { TOKENIZE_TIME_BUDGET_MS, type TextHighlighter } from "../host/vscode/viewHighlighting";
+import { ControlledHighlighter, RED, type ControlledRun } from "./controlledHighlighter";
 import { createConflictRepository, divergeBranches, divergeFile, mergeFeature, runGit } from "./gitConflictFixture";
 import { type FakeElement, type FakeText, MergePage } from "./mergeClientFixture";
 import { ColorThemeKind, changeColorThemeKind, type FakeWebview, fireDidCloseTextDocument, resetVscodeMock, vscodeMock } from "./vscodeMock";
@@ -861,6 +862,372 @@ describe("MergeViewPanel highlighting edited result lines", () => {
   });
 });
 
+describe("MergeViewPanel highlighting that takes longer than the view waits", () => {
+  const GREEN = "#00ff00";
+  const LEFT_TEXT = "one\nleft\nend";
+  const RIGHT_TEXT = "one\nright\nend";
+  const BASE_TEXT = "one\nbase\nend";
+  let highlighter: ControlledHighlighter;
+  let logged: string[];
+
+  beforeEach(() => {
+    // Git runs for real, so promises and `setImmediate` stay real too.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    highlighter = new ControlledHighlighter();
+    logged = [];
+    divergeFile(repo, "f.txt", { base: `${BASE_TEXT}\n`, trunk: `${LEFT_TEXT}\n`, feature: `${RIGHT_TEXT}\n` });
+    mergeFeature(repo);
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  /** Waits for real work, such as git, without moving the fake timers. */
+  async function until(isDone: () => boolean): Promise<void> {
+    while (!isDone()) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  }
+
+  async function settle(): Promise<void> {
+    let turns = 5;
+    await until(() => turns-- === 0);
+  }
+
+  /** The latest run over a text that starts with `text`. */
+  function runOf(text: string): ControlledRun {
+    return highlighter.runs.filter((run) => run.text.startsWith(text)).at(-1)!;
+  }
+
+  /** Opens a conflicted file whose panes have only their first line coloured when the wait is over. */
+  async function openPartlyColoured(): Promise<FakeWebview> {
+    const document = fileDocument(path.join(repo, "f.txt"));
+    vscodeMock.textDocuments.push(document);
+    const creating = MergeViewPanel.create({
+      document,
+      mediaRoot: vscode.Uri.file(os.tmpdir()),
+      highlighter,
+      log: (message) => logged.push(message),
+      onDispose: () => undefined,
+    });
+    await until(() => highlighter.runs.length === 3);
+    highlighter.runs.forEach((run) => run.startTokenizing(1));
+    vi.advanceTimersByTime(TOKENIZE_TIME_BUDGET_MS);
+    await creating;
+    return vscodeMock.webviewPanels[0].webview;
+  }
+
+  function finishSides(color?: string): void {
+    runOf(LEFT_TEXT).finish(color);
+    runOf(RIGHT_TEXT).finish(color);
+  }
+
+  const restOf = (pane: string): object => ({ pane, styles: `.tk-${pane}-1{color:${RED}}`, lines: [{ line: 1 }, { line: 2 }] });
+  const RECOLORED_SIDES = [restOf("left"), restOf("right")];
+
+  /** What the panel sent the shown page beyond the `unlock` that answers its `ready`. */
+  const sentBeyondUnlock = (webview: FakeWebview): unknown[] => webview.postedSinceHtml.filter((message) => (message as { type: string }).type !== "unlock");
+
+  it("shows the lines done so far, then colours the sides and the result in the page shown", async () => {
+    const webview = await openPartlyColoured();
+    post(webview, { type: "ready" });
+    expect(sentBeyondUnlock(webview)).toEqual([]);
+
+    finishSides();
+    runOf(BASE_TEXT).finish();
+    await settle();
+
+    expect(postedOfType(webview, "recolor")).toMatchObject([{ page: shownPage(webview), panes: RECOLORED_SIDES }]);
+    expect(postedOfType(webview, "highlight")).toMatchObject([{ page: shownPage(webview), seq: 0, lines: [{ line: 1, text: "base" }, { line: 2, text: "end" }] }]);
+    expect(webview.htmlWrites).toBe(1);
+    expect(logged.filter((message) => message.includes("shown plain"))).toHaveLength(2);
+    expect(logged.filter((message) => message.includes("completed"))).toHaveLength(2);
+  });
+
+  it("holds the colours back until the page takes messages", async () => {
+    const webview = await openPartlyColoured();
+
+    finishSides();
+    runOf(BASE_TEXT).finish();
+    await settle();
+    expect(webview.postedMessages).toEqual([]);
+    post(webview, { type: "ready" });
+
+    expect(postedOfType(webview, "recolor")).toHaveLength(1);
+    expect(postedOfType(webview, "highlight")).toHaveLength(1);
+  });
+
+  it("keeps an edit made before the colours arrive, highlighting the edited result instead", async () => {
+    const webview = await openPartlyColoured();
+    post(webview, { type: "ready" });
+    const overtaken = runOf(BASE_TEXT);
+
+    post(webview, { type: "editLine", line: 1, text: "typed" });
+    await until(() => highlighter.runs.length === 4);
+    expect(overtaken.signal?.aborted).toBe(true);
+    overtaken.finish();
+    finishSides();
+    runOf("one\ntyped\nend").finish();
+    await settle();
+
+    expect(postedOfType(webview, "recolor")).toMatchObject([{ panes: RECOLORED_SIDES }]);
+    expect(postedOfType(webview, "highlight")).toMatchObject([{ lines: [{ line: 1, text: "typed" }, { line: 2, text: "end" }] }]);
+    expect(webview.htmlWrites).toBe(1);
+
+    vscodeMock.warningMessageResponse = () => "Apply";
+    post(webview, { type: "apply" });
+    await until(() => vscodeMock.webviewPanels[0].isDisposed);
+    expect(fs.readFileSync(path.join(repo, "f.txt"), "utf8")).toBe("one\ntyped\nend\n");
+  });
+
+  it("redraws a page that loads anew without the edits made on it", async () => {
+    const webview = await openPartlyColoured();
+    post(webview, { type: "ready" });
+    post(webview, { type: "editLine", line: 1, text: "typed" });
+    await until(() => highlighter.runs.length === 4);
+
+    post(webview, { type: "ready" });
+    await until(() => highlighter.runs.length === 5);
+    highlighter.runs[4].finish();
+    await until(() => webview.htmlWrites === 2);
+
+    expect(webview.html).toContain("typed");
+    expect(webview.postedSinceHtml).toEqual([]);
+  });
+
+  it("colours the result in full when an edit that changes nothing comes in while the page is redrawn", async () => {
+    const webview = await openPartlyColoured();
+    post(webview, { type: "ready" });
+
+    post(webview, { type: "ignoreSide", chunk: 0, side: "left" });
+    await until(() => highlighter.runs.length === 4);
+    post(webview, { type: "editLine", line: 1, text: "base" });
+    await until(() => highlighter.runs.length === 5);
+    expect(highlighter.runs[3].signal?.aborted).toBe(true);
+    await until(() => highlighter.runs.length === 6);
+    highlighter.runs[5].finish();
+    await until(() => webview.htmlWrites === 2);
+
+    expect(webview.html).not.toContain('class="tk-result-0"');
+  });
+
+  it("carries on with the sides when an action redraws the page, and colours the page then shown", async () => {
+    const webview = await openPartlyColoured();
+    post(webview, { type: "ready" });
+    const overtaken = runOf(BASE_TEXT);
+    const sideRuns = [runOf(LEFT_TEXT), runOf(RIGHT_TEXT)];
+
+    post(webview, { type: "acceptSide", side: "left" });
+    await until(() => highlighter.runs.length === 4);
+    expect(overtaken.signal?.aborted).toBe(true);
+    highlighter.runs[3].finish();
+    await until(() => webview.htmlWrites === 2);
+    post(webview, { type: "ready" });
+    expect(sentBeyondUnlock(webview)).toEqual([]);
+
+    sideRuns.forEach((run) => run.finish());
+    await settle();
+
+    expect(sideRuns.map((run) => run.signal?.aborted)).toEqual([false, false]);
+    expect(sentBeyondUnlock(webview)).toMatchObject([{ type: "recolor", page: shownPage(webview), panes: RECOLORED_SIDES }]);
+  });
+
+  it("draws a later page with the sides' full colours", async () => {
+    const plainSideLine = /class="tk-(left|right)-0"/;
+    const webview = await openPartlyColoured();
+    expect(webview.html).toMatch(plainSideLine);
+    finishSides();
+    await settle();
+
+    post(webview, { type: "acceptSide", side: "left" });
+    await until(() => highlighter.runs.length === 4);
+    highlighter.runs[3].finish();
+    await until(() => webview.htmlWrites === 2);
+    post(webview, { type: "ready" });
+    await settle();
+
+    expect(webview.html).not.toMatch(plainSideLine);
+    expect(sentBeyondUnlock(webview)).toEqual([]);
+  });
+
+  it("starts again in the new colours when the theme changes, dropping the old ones", async () => {
+    const webview = await openPartlyColoured();
+    post(webview, { type: "ready" });
+    const replaced = [...highlighter.runs];
+
+    changeColorThemeKind(ColorThemeKind.Light);
+    post(webview, { type: "redrawReady", caret: null });
+    await until(() => highlighter.runs.length === 6);
+    expect(replaced.map((run) => run.signal?.aborted)).toEqual([true, true, true]);
+    replaced.forEach((run) => run.finish());
+    await settle();
+    expect(postedOfType(webview, "recolor")).toEqual([]);
+    expect(postedOfType(webview, "highlight")).toEqual([]);
+
+    highlighter.runs.slice(3).forEach((run) => run.finish(GREEN));
+    await until(() => webview.htmlWrites === 2);
+
+    expect(webview.html).toContain(GREEN);
+    expect(webview.html).not.toContain(RED);
+  });
+
+  it("is called off when the panel closes", async () => {
+    const webview = await openPartlyColoured();
+    post(webview, { type: "ready" });
+
+    vscodeMock.webviewPanels[0].dispose();
+    expect(highlighter.runs.map((run) => run.signal?.aborted)).toEqual([true, true, true]);
+    highlighter.runs.forEach((run) => run.finish());
+    await settle();
+
+    expect(sentBeyondUnlock(webview)).toEqual([]);
+    expect(logged).toHaveLength(2);
+  });
+
+  it("sends the colours an edit that changed nothing brought again to a page that loads anew", async () => {
+    const webview = await openPartlyColoured();
+    post(webview, { type: "ready" });
+    post(webview, { type: "editLine", line: 1, text: "base" });
+    await until(() => highlighter.runs.length === 4);
+    highlighter.runs[3].finish();
+    await settle();
+    const [highlight] = postedOfType(webview, "highlight");
+
+    post(webview, { type: "ready" });
+
+    expect(highlight).toMatchObject({ lines: [{ line: 1, text: "base" }, { line: 2, text: "end" }] });
+    expect(postedOfType(webview, "highlight")).toEqual([highlight, highlight]);
+    expect(webview.htmlWrites).toBe(1);
+  });
+
+  describe("and then fails", () => {
+    const logsOf = (reason: string): string[] => logged.filter((message) => message.includes(reason));
+
+    it("keeps the page as it is, without drawing or highlighting again, and logs the reason once", async () => {
+      const webview = await openPartlyColoured();
+      post(webview, { type: "ready" });
+
+      runOf(LEFT_TEXT).fail("engine broke");
+      runOf(BASE_TEXT).fail("engine broke");
+      await settle();
+
+      expect(webview.htmlWrites).toBe(1);
+      expect(highlighter.runs).toHaveLength(3);
+      expect(runOf(RIGHT_TEXT).signal?.aborted).toBe(true);
+      expect(sentBeyondUnlock(webview)).toEqual([]);
+      expect(logsOf("engine broke")).toHaveLength(1);
+    });
+
+    it("logs the reason once however many edits it fails again for", async () => {
+      const webview = await openPartlyColoured();
+      post(webview, { type: "ready" });
+
+      for (const [index, text] of ["b", "ba", "bas"].entries()) {
+        post(webview, { type: "editLine", line: 1, text });
+        await until(() => highlighter.runs.length === 4 + index);
+        highlighter.runs[3 + index].fail("engine broke");
+        await settle();
+      }
+
+      expect(logsOf("engine broke")).toHaveLength(1);
+    });
+
+    it("tries the sides again when a later action redraws the page, and colours them then", async () => {
+      const webview = await openPartlyColoured();
+      post(webview, { type: "ready" });
+      runOf(LEFT_TEXT).fail("engine broke");
+      await settle();
+
+      post(webview, { type: "acceptSide", side: "left" });
+      await until(() => highlighter.runs.length === 6);
+      highlighter.runs.slice(3).forEach((run) => run.finish());
+      await until(() => webview.htmlWrites === 2);
+
+      expect(webview.html).not.toMatch(/class="tk-(left|right)-0"/);
+      expect(webview.html).toContain(RED);
+    });
+  });
+});
+
+describe("MergeViewPanel unlocking its page", () => {
+  /** Highlights like `plainHighlighter`, except that texts wait once `hold` is called, until `release`. */
+  function holdableHighlighter(): TextHighlighter & { hold(): void; release(): void } {
+    let gate = Promise.resolve();
+    let open = (): void => undefined;
+    return {
+      hold: () => void (gate = new Promise((resolve) => (open = resolve))),
+      release: () => open(),
+      highlight: async (text) => {
+        await gate;
+        return unstyledText(text);
+      },
+    };
+  }
+
+  beforeEach(() => {
+    divergeBranches(repo, ["f.txt"]);
+    mergeFeature(repo);
+  });
+
+  it("unlocks a page that shows the merge as it is, each time the page loads", async () => {
+    const webview = await openPanel(fileDocument(path.join(repo, "f.txt")));
+    expect(webview.postedMessages).toEqual([]);
+
+    post(webview, { type: "ready" });
+    post(webview, { type: "ready" });
+
+    expect(webview.postedMessages).toEqual([{ type: "unlock", page: 1 }, { type: "unlock", page: 1 }]);
+    expect(webview.htmlWrites).toBe(1);
+  });
+
+  it("never unlocks a page that loads anew without the edits made on it, but replaces it with one that shows them", async () => {
+    const webview = await openPanel(fileDocument(path.join(repo, "f.txt")));
+    post(webview, { type: "ready" });
+    post(webview, { type: "editLine", line: 0, text: "typed" });
+
+    post(webview, { type: "ready" });
+    await vi.waitFor(() => expect(shownPage(webview)).toBe(2));
+    expect(postedOfType(webview, "unlock")).toHaveLength(1);
+    post(webview, { type: "ready" });
+
+    expect(webview.html).toContain(">typed<");
+    expect(postedOfType(webview, "unlock")).toEqual([{ type: "unlock", page: 1 }, { type: "unlock", page: 2 }]);
+  });
+
+  it("does not unlock a page that loads anew while the page that replaces it is being drawn", async () => {
+    const highlighter = holdableHighlighter();
+    await createPanel(fileDocument(path.join(repo, "f.txt")), highlighter);
+    const { webview } = vscodeMock.webviewPanels[0];
+    post(webview, { type: "ready" });
+    highlighter.hold();
+    post(webview, { type: "ignoreSide", chunk: 0, side: "right" });
+
+    post(webview, { type: "ready" });
+    highlighter.release();
+    await vi.waitFor(() => expect(shownPage(webview)).toBe(2));
+
+    expect(postedOfType(webview, "unlock")).toEqual([{ type: "unlock", page: 1 }]);
+    expect(webview.htmlWrites).toBe(2);
+  });
+
+  it("redraws at once a page that loads anew after it was told of a redraw, as it lost the notice, and does not unlock it", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const webview = await openPanel(fileDocument(path.join(repo, "f.txt")));
+      post(webview, { type: "ready" });
+      changeColorThemeKind(ColorThemeKind.Light);
+
+      post(webview, { type: "ready" });
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(shownPage(webview)).toBe(2);
+      expect(postedOfType(webview, "unlock")).toEqual([{ type: "unlock", page: 1 }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("MergeViewPanel messages from a replaced page", () => {
   it("drops an edit the replaced page sent, which the page now shown lacks", async () => {
     divergeBranches(repo, ["f.txt"]);
@@ -1191,6 +1558,7 @@ describe("MergeViewPanel driving its page", () => {
       result.clientHeight = 2 * LINE_HEIGHT;
       page.document.getElementById("overview")!.clientHeight = 4 * LINE_HEIGHT;
       page.resize();
+      page.postedOnLoad.forEach((message) => this.webview.fireDidReceiveMessage(message));
     }
   }
 

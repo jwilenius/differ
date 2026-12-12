@@ -6,7 +6,8 @@ import type { MergeClientData } from "../../render/html/mergeViewRenderer";
 /**
  * What `media/merge.js` asks for. Indexes are checked against the merge state by the session itself.
  * Line edits are already on the page; an edit that adds or removes lines carries `seq` for the
- * {@link MergeLayoutUpdate} answering it.
+ * {@link MergeLayoutUpdate} answering it. `ready` says the page has loaded and takes messages;
+ * {@link MergeUnlockNotice} answers it.
  */
 export type MergeIntent =
   | { readonly type: "applySide"; readonly chunk: number; readonly side: MergeSide }
@@ -21,7 +22,8 @@ export type MergeIntent =
   | { readonly type: "redo" }
   | { readonly type: "apply" }
   | { readonly type: "cancel" }
-  | { readonly type: "redrawReady"; readonly caret: ResultPosition | null };
+  | { readonly type: "redrawReady"; readonly caret: ResultPosition | null }
+  | { readonly type: "ready" };
 
 /** An intent that changes result lines on the page itself. */
 export type LineEdit = Extract<MergeIntent, { type: "editLine" | "splitLine" | "joinWithPrevious" | "replaceLines" }>;
@@ -48,9 +50,19 @@ export interface MergeRedrawNotice {
 }
 
 /**
- * Posted to `media/merge.js` after the host highlighted the result again following a line edit: the lines whose
- * markup changed, which the page takes where its text still matches. `seq` is that of the latest numbered edit
- * the highlighting includes; the page moves the lines through the edits it has numbered since.
+ * Posted to `media/merge.js` in answer to its `ready`: the page shows the merge as it is, so it may take edits and
+ * actions, which it refuses until then. A page that starts over from its html, as one moved to another window does,
+ * may lack edits made since; it gets no such notice, as the host replaces it.
+ */
+export interface MergeUnlockNotice {
+  readonly type: "unlock";
+  readonly page: number;
+}
+
+/**
+ * Posted to `media/merge.js` after the host highlighted the result further or, following a line edit, again: the
+ * lines whose markup changed, which the page takes where its text still matches. `seq` is that of the latest numbered
+ * edit the highlighting includes; the page moves the lines through the edits it has numbered since.
  */
 export interface MergeHighlightUpdate {
   readonly type: "highlight";
@@ -104,6 +116,7 @@ const SCHEMAS: Readonly<Record<MergeIntent["type"], (fields: Fields) => MergeInt
   apply: () => ({ type: "apply" }),
   cancel: () => ({ type: "cancel" }),
   redrawReady: parseRedrawReady,
+  ready: () => ({ type: "ready" }),
 };
 
 const FIELDS: Readonly<Record<MergeIntent["type"], readonly string[]>> = {
@@ -120,6 +133,7 @@ const FIELDS: Readonly<Record<MergeIntent["type"], readonly string[]>> = {
   apply: [],
   cancel: [],
   redrawReady: ["caret"],
+  ready: [],
 };
 
 /** Returns a freshly built message when `value` has a page number and exactly the fields of one known type with valid values, otherwise null. */

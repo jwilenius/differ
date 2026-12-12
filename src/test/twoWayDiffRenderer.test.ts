@@ -3,7 +3,7 @@ import type { HighlightedText } from "../model/syntaxTokens";
 import { FontStyleFlag } from "../model/syntaxTokens";
 import { buildTwoWayDiff } from "../model/twoWayDiff";
 import type { TwoWayDiffRenderContext } from "../render/html/twoWayDiffRenderer";
-import { HtmlTwoWayDiffRenderer } from "../render/html/twoWayDiffRenderer";
+import { HtmlTwoWayDiffRenderer, recolorDiff } from "../render/html/twoWayDiffRenderer";
 
 const NONCE = "abcdefghijklmnop0123";
 
@@ -11,6 +11,7 @@ const CONTEXT: TwoWayDiffRenderContext = {
   assets: { styleUri: "https://res/diff.css", scriptUri: "https://res/diff.js", cspSource: "https://res" },
   geometryScriptUri: "https://res/diffGeometry.js",
   overviewRulerScriptUri: "https://res/overviewRuler.js",
+  codeCellsScriptUri: "https://res/codeCells.js",
   tooltipScriptUri: "https://res/tooltip.js",
   tooltipStyleUri: "https://res/tooltip.css",
   nonce: NONCE,
@@ -72,8 +73,8 @@ describe("HtmlTwoWayDiffRenderer", () => {
     expect(html).toContain(
       `content="default-src 'none'; style-src https://res 'nonce-${NONCE}'; script-src 'nonce-${NONCE}'"`,
     );
-    expect(html).toContain(`<style nonce="${NONCE}">`);
-    expect(html).toContain(`<script nonce="${NONCE}" src="https://res/diffGeometry.js"></script>\n<script nonce="${NONCE}" src="https://res/overviewRuler.js"></script>\n<script nonce="${NONCE}" src="https://res/tooltip.js"></script>\n<script nonce="${NONCE}" src="https://res/diff.js"></script>`);
+    expect(html).toContain(`<style nonce="${NONCE}" id="base-styles">`);
+    expect(html).toContain(`<script nonce="${NONCE}" src="https://res/diffGeometry.js"></script>\n<script nonce="${NONCE}" src="https://res/overviewRuler.js"></script>\n<script nonce="${NONCE}" src="https://res/codeCells.js"></script>\n<script nonce="${NONCE}" src="https://res/tooltip.js"></script>\n<script nonce="${NONCE}" src="https://res/diff.js"></script>`);
     expect(html).toContain(`<link href="https://res/diff.css" rel="stylesheet">\n<link href="https://res/tooltip.css" rel="stylesheet">`);
   });
 
@@ -196,7 +197,7 @@ describe("HtmlTwoWayDiffRenderer", () => {
       lines: [[{ length: 1, styleIndex: 0 }]],
     };
     const html = render("a", "a", {}, { base: baseHighlight });
-    const styles = /<style nonce="[^"]*">([^<]*)<\/style>/.exec(html)![1];
+    const styles = /<style nonce="[^"]*" id="base-styles">([^<]*)<\/style>/.exec(html)![1];
 
     expect(styles).toContain(".tk-base-0{color:#abc;font-style:italic;font-weight:bold}");
     expect(styles).toContain(".tk-base-1{text-decoration:underline line-through}");
@@ -311,5 +312,47 @@ describe("HtmlTwoWayDiffRenderer", () => {
         expect(html).not.toMatch(/\stitle=/);
       }
     });
+  });
+});
+
+describe("recolorDiff", () => {
+  const RED = { color: "#ff0000", fontStyle: 0 };
+  const BLUE = { color: "#0000ff", fontStyle: 0 };
+
+  it("gives only the lines that look different, in the styles the page has and those it lacks", () => {
+    const baseText = "a\nb";
+    const resultText = "a\r\nc<\r\nd";
+    const input = {
+      diff: buildTwoWayDiff(baseText, resultText, { wordLevel: false }),
+      baseText,
+      resultText,
+      baseHighlight: unstyled(baseText),
+      resultHighlight: { styles: [RED], lines: [[{ length: 2, styleIndex: 0 }], [], []] },
+    };
+    // Numbered differently than on the page, as a later run of another length may number its styles.
+    const resultHighlight = { styles: [BLUE, RED], lines: [[{ length: 2, styleIndex: 1 }], [{ length: 3, styleIndex: 0 }], [{ length: 1, styleIndex: 1 }]] };
+
+    expect(recolorDiff(input, input.baseHighlight, resultHighlight)).toEqual([
+      { pane: "base", styles: "", lines: [] },
+      {
+        pane: "result",
+        styles: ".tk-result-0{color:#ff0000}.tk-result-1{color:#0000ff}",
+        lines: [{ line: 1, html: '<span class="tk-result-1">c&lt;</span>' }, { line: 2, html: '<span class="tk-result-0">d</span>' }],
+      },
+    ]);
+  });
+
+  it("keeps the changed words marked", () => {
+    const baseText = "let a = 1";
+    const resultText = "let b = 1";
+    const highlight = { styles: [BLUE], lines: [[{ length: 9, styleIndex: 0 }]] };
+    const plain = { diff: buildTwoWayDiff(baseText, resultText, { wordLevel: true }), baseText, resultText, baseHighlight: unstyled(baseText), resultHighlight: unstyled(resultText) };
+
+    const [, result] = recolorDiff(plain, highlight, highlight);
+
+    const html = new HtmlTwoWayDiffRenderer().render({ ...plain, baseHighlight: highlight, resultHighlight: highlight }, CONTEXT);
+    expect(result.lines[0].html).toContain('class="word"');
+    // The page's own style, the unstyled one, comes first in its table, so the new one has the next index.
+    expect(lineOf(html, "result", 0).markup).toContain(result.lines[0].html.replaceAll("tk-result-1", "tk-result-0"));
   });
 });

@@ -1,7 +1,7 @@
 import type { WordSpan } from "../../core/types";
 import type { HighlightedText } from "../../model/syntaxTokens";
 import type { DiffBlockKind, LineRange, TwoWayDiff } from "../../model/twoWayDiff";
-import { renderCode, renderTokenStyles } from "./codeMarkup";
+import { recolorPane, renderLineCode, renderTokenStyles, type PaneCode, type PaneRecolor } from "./codeMarkup";
 import { escapeHtml, renderOverviewRuler, type WebviewAssets } from "./webviewMarkup";
 
 export interface TwoWayDiffInput {
@@ -18,6 +18,8 @@ export interface TwoWayDiffRenderContext {
   readonly geometryScriptUri: string;
   /** `overviewRuler.js`, which the client script needs loaded first. */
   readonly overviewRulerScriptUri: string;
+  /** `codeCells.js`, which the client script needs loaded first. */
+  readonly codeCellsScriptUri: string;
   /** `tooltip.js`, which draws the `data-tooltip` tooltips in the page. */
   readonly tooltipScriptUri: string;
   /** `tooltip.css`, which styles those tooltips. */
@@ -59,16 +61,13 @@ export interface TwoWayDiffClientData {
 
 type PaneSide = "base" | "result";
 
-interface PaneInput {
+interface PaneInput extends PaneCode {
   readonly side: PaneSide;
-  readonly lines: readonly string[];
-  readonly highlight: HighlightedText;
   /** The difference a line belongs to, or undefined for an unchanged line. */
   readonly lineDifferences: ReadonlyMap<number, LineDifference>;
   readonly differenceCount: number;
   /** Empty ranges by the line they precede; the line count stands for "after the last line". */
   readonly gaps: ReadonlyMap<number, DiffBlockKind>;
-  readonly words: ReadonlyMap<number, readonly WordSpan[]>;
 }
 
 /** A changed line's block: its kind and 1-based number, as the status counts differences. */
@@ -98,7 +97,9 @@ const SIDE_NAMES: Readonly<Record<PaneSide, string>> = { base: "Left side", resu
  * the page still shown; `#file-step`
  * is the live region showing the file-step hint. Each pane's `.lines` ends with
  * `#current-base` / `#current-result`, the hidden marker the client places over
- * the change navigated to. `#overview`, after the result pane, is the overview ruler
+ * the change navigated to. `style#base-styles` / `style#result-styles` hold the
+ * panes' token styles; a `RecolorUpdate` message replaces them along with the
+ * markup of the lines whose colours were still missing. `#overview`, after the result pane, is the overview ruler
  * the client draws the changes on. While there are differences, `#current-number` in the
  * status `#status` holds that change's 1-based number, which the client keeps up
  * to date along with the status's tooltip. The `#wrap-lines` checkbox, rendered
@@ -127,7 +128,8 @@ export class HtmlTwoWayDiffRenderer {
 <meta http-equiv="Content-Security-Policy" content="${escapeHtml(csp)}">
 <link href="${escapeHtml(assets.styleUri)}" rel="stylesheet">
 <link href="${escapeHtml(context.tooltipStyleUri)}" rel="stylesheet">
-<style nonce="${nonce}">${renderTokenStyles(input.baseHighlight.styles, "base")}${renderTokenStyles(input.resultHighlight.styles, "result")}</style>
+<style nonce="${nonce}" id="base-styles">${renderTokenStyles(input.baseHighlight.styles, "base")}</style>
+<style nonce="${nonce}" id="result-styles">${renderTokenStyles(input.resultHighlight.styles, "result")}</style>
 <title>${escapeHtml(context.title)}</title>
 </head>
 <body>
@@ -145,11 +147,20 @@ ${renderOverviewRuler()}
 <div id="file-step" class="file-step" role="status" aria-live="polite"></div>
 <script nonce="${nonce}" src="${escapeHtml(context.geometryScriptUri)}"></script>
 <script nonce="${nonce}" src="${escapeHtml(context.overviewRulerScriptUri)}"></script>
+<script nonce="${nonce}" src="${escapeHtml(context.codeCellsScriptUri)}"></script>
 <script nonce="${nonce}" src="${escapeHtml(context.tooltipScriptUri)}"></script>
 <script nonce="${nonce}" src="${escapeHtml(assets.scriptUri)}"></script>
 </body>
 </html>`;
   }
+}
+
+/** What changes on the page drawn from `input` once its sides are highlighted in full. */
+export function recolorDiff(input: TwoWayDiffInput, baseHighlight: HighlightedText, resultHighlight: HighlightedText): PaneRecolor[] {
+  return [
+    recolorPane("base", createPane("base", input.baseText, input.baseHighlight, input.diff), baseHighlight),
+    recolorPane("result", createPane("result", input.resultText, input.resultHighlight, input.diff), resultHighlight),
+  ];
 }
 
 function clientData(diff: TwoWayDiff): TwoWayDiffClientData {
@@ -231,7 +242,7 @@ function createPane(side: PaneSide, text: string, highlight: HighlightedText, di
 }
 
 function renderPane(pane: PaneInput): string {
-  const lines = pane.lines.map((text, index) => renderLine(pane, text, index)).join("");
+  const lines = pane.lines.map((_, index) => renderLine(pane, index)).join("");
   const marker = `<div class="current-change" id="current-${pane.side}" hidden aria-hidden="true"></div>`;
   return `<div class="scroller pane-${pane.side}" id="scroll-${pane.side}"><div class="lines">${lines}${marker}</div></div>`;
 }
@@ -239,10 +250,8 @@ function renderPane(pane: PaneInput): string {
 /**
  * An empty range is drawn as a thin line on the top edge of the line it
  * precedes, or on the bottom edge of the last line when it follows all of them.
- * A trailing `\r` is dropped: the HTML parser would turn it into a line break.
  */
-function renderLine(pane: PaneInput, rawText: string, index: number): string {
-  const text = rawText.endsWith("\r") ? rawText.slice(0, -1) : rawText;
+function renderLine(pane: PaneInput, index: number): string {
   const difference = pane.lineDifferences.get(index);
   const kind = difference?.kind;
   const gapBefore = pane.gaps.get(index);
@@ -253,7 +262,7 @@ function renderLine(pane: PaneInput, rawText: string, index: number): string {
     gapBefore ? `gap-before gap-${gapBefore}` : "",
     gapAfter ? `gap-after gap-${gapAfter}` : "",
   ].filter(Boolean).join(" ");
-  const code = renderCode(text, pane.highlight.lines[index] ?? [], pane.words.get(index) ?? [], pane.side);
+  const code = renderLineCode(pane.side, pane, index);
   // diff.css draws the number, which keeps it out of the page text that VS Code's find widget searches.
   const number = `<span class="num" data-number="${index + 1}" data-tooltip="${describeLine(index + 1, difference, pane.differenceCount)}"></span>`;
   const content = pane.side === "base" ? `<span class="code">${code}</span>${number}` : `${number}<span class="code">${code}</span>`;

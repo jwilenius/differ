@@ -139,7 +139,7 @@ export class SyntaxHighlighting implements vscode.Disposable {
     ];
   }
 
-  /** Tokens for every line of `text` in the language VS Code assigned, unstyled when no grammar is contributed for it. */
+  /** Tokens for every line of `text` in the language VS Code assigned, unstyled when no grammar is contributed for it. Rejects when its grammar or the theme fails to load. */
   async highlight(text: string, languageId: string, options: HighlightOptions = {}): Promise<HighlightedText> {
     const { highlighter, scopeByLanguage } = await this.languageHighlighter();
     const scopeName = scopeByLanguage.get(languageId);
@@ -189,7 +189,7 @@ export class SyntaxHighlighting implements vscode.Disposable {
     const resolved = await resolveTheme(theme);
     resolved.problems.forEach((problem) => this.onProblem(problem));
 
-    const highlighter = new TextMateHighlighter({ wasmPath: this.wasmPath, grammars, theme: resolved.theme, onProblem: this.onProblem });
+    const highlighter = new TextMateHighlighter({ wasmPath: this.wasmPath, grammars, theme: resolved.theme });
     return { highlighter, scopeByLanguage: scopesByLanguage(grammars) };
   }
 

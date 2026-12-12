@@ -1,7 +1,35 @@
 import type { WordSpan } from "../../core/types";
-import { FontStyleFlag } from "../../model/syntaxTokens";
-import type { SyntaxToken, TokenStyle } from "../../model/syntaxTokens";
+import { FontStyleFlag, rebaseStyles } from "../../model/syntaxTokens";
+import type { HighlightedText, SyntaxToken, TokenStyle } from "../../model/syntaxTokens";
 import { escapeHtml } from "./webviewMarkup";
+
+/** What a pane's code is drawn from. */
+export interface PaneCode {
+  readonly lines: readonly string[];
+  readonly highlight: HighlightedText;
+  /** The changed words of each line that has any. */
+  readonly words: ReadonlyMap<number, readonly WordSpan[]>;
+}
+
+/** New token colours for a pane a page already shows; `recolorPanes` in `media/codeCells.js` takes them. */
+export interface PaneRecolor {
+  /** The pane's name, as in its `#scroll-<pane>` and `style#<pane>-styles`. */
+  readonly pane: string;
+  /** The pane's token stylesheet, in place of the page's; it keeps every index the page's lines use. */
+  readonly styles: string;
+  /** The lines that look different, with the markup of their `.code`. */
+  readonly lines: readonly { readonly line: number; readonly html: string }[];
+}
+
+/**
+ * Posted to a page whose html was drawn before its highlighting was done. A page takes it in place, so it keeps its
+ * scroll position, its selection and, in the merge view, what the user typed.
+ */
+export interface RecolorUpdate {
+  readonly type: "recolor";
+  readonly page: number;
+  readonly panes: readonly PaneRecolor[];
+}
 
 interface TokenRange {
   readonly start: number;
@@ -50,6 +78,25 @@ function tokenDeclarations(style: TokenStyle): string[] {
     declarations.push(`text-decoration:${decorations.join(" ")}`);
   }
   return declarations;
+}
+
+/**
+ * The markup of one line's `.code`. A trailing `\r` is dropped: the HTML parser would turn it into a line break.
+ */
+export function renderLineCode(pane: string, code: PaneCode, index: number): string {
+  const rawText = code.lines[index];
+  const text = rawText.endsWith("\r") ? rawText.slice(0, -1) : rawText;
+  return renderCode(text, code.highlight.lines[index] ?? [], code.words.get(index) ?? [], pane);
+}
+
+/** What changes on a page that drew `code` once it is highlighted as `highlight`. */
+export function recolorPane(pane: string, code: PaneCode, highlight: HighlightedText): PaneRecolor {
+  const recolored: PaneCode = { ...code, highlight: rebaseStyles(highlight, code.highlight.styles) };
+  const lines = code.lines.flatMap((_, line) => {
+    const html = renderLineCode(pane, recolored, line);
+    return html === renderLineCode(pane, code, line) ? [] : [{ line, html }];
+  });
+  return { pane, styles: renderTokenStyles(recolored.highlight.styles, pane), lines };
 }
 
 /** Splits tokens at word-span edges so every `.word` wraps whole token spans and the tags nest. */

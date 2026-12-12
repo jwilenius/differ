@@ -1,6 +1,7 @@
-// Two-way diff client. The geometry it uses comes from diffGeometry.js, and the
-// overview ruler from overviewRuler.js, which the page loads first; this wiring
-// runs only inside a webview, where acquireVsCodeApi exists.
+// Two-way diff client. The geometry it uses comes from diffGeometry.js, the
+// overview ruler from overviewRuler.js and the recoloring from codeCells.js,
+// which the page loads first; this wiring runs only inside a webview, where
+// acquireVsCodeApi exists.
 
 (function () {
   "use strict";
@@ -488,11 +489,23 @@
         fitView();
         return;
       }
-      // The old offsets say which line the unchanged scroll offset showed at the top before the rows reflowed.
-      const topLine = lineAt("result", scrollers.result.scrollTop);
-      layOutRows();
-      showFromLine(topLine);
+      reflowWrappedRows();
     });
+  }
+
+  function reflowWrappedRows() {
+    // The old offsets say which line the unchanged scroll offset showed at the top before the rows reflowed.
+    const topLine = lineAt("result", scrollers.result.scrollTop);
+    layOutRows();
+    showFromLine(topLine);
+  }
+
+  /** Colours the lines whose highlighting was not done when the page was drawn; bold tokens may wrap differently. */
+  function recolor(panes) {
+    recolorPanes(panes);
+    if (isWrapping) {
+      reflowWrappedRows();
+    }
   }
   // The buttons stay within the file; a click ends any offer of the next or previous file.
   document.getElementById("prev").addEventListener("click", () => {
@@ -505,6 +518,12 @@
   });
   document.getElementById("open-native").addEventListener("click", () => post({ type: "openNative" }));
   wrapToggle.addEventListener("change", () => setWrapping(wrapToggle.checked));
+  window.addEventListener("message", (event) => {
+    const message = event.data;
+    if (message && message.type === "recolor" && message.page === page) {
+      recolor(message.panes);
+    }
+  });
   window.addEventListener("message", (event) => {
     const answer = fileStepAnswerOf(event.data);
     if (answer === null || fileList === null) {

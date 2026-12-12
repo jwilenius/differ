@@ -3,7 +3,6 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { markResolved } from "../../git/gitConflictedFiles";
 import { readMergeSources, type UnmergeableReason } from "../../git/gitMergeSources";
-import { TOKENIZE_TIME_BUDGET_MS, unstyledText } from "../../highlight/textMateHighlighter";
 import {
   acceptSide,
   applyNonConflicting,
@@ -21,8 +20,15 @@ import {
 import { firstResultChange, MergeHistory, type ResultPosition } from "../../model/mergeHistory";
 import { describeMerge } from "../../model/mergeView";
 import { rebaseStyles, type HighlightedText } from "../../model/syntaxTokens";
-import { renderTokenStyles } from "../../render/html/codeMarkup";
-import { HtmlMergeViewRenderer, mergeClientData, resultLineMarkup, type MergeViewRenderContext } from "../../render/html/mergeViewRenderer";
+import { renderTokenStyles, type RecolorUpdate } from "../../render/html/codeMarkup";
+import {
+  HtmlMergeViewRenderer,
+  mergeClientData,
+  recolorSides,
+  resultLineMarkup,
+  type MergeViewInput,
+  type MergeViewRenderContext,
+} from "../../render/html/mergeViewRenderer";
 import { escapeHtml } from "../../render/html/webviewMarkup";
 import {
   parseMergeMessage,
@@ -31,15 +37,15 @@ import {
   type MergeLayoutUpdate,
   type MergeMessage,
   type MergeRedrawNotice,
+  type MergeUnlockNotice,
 } from "./mergeMessages";
 import { writeMergeResult } from "./mergeResultWriter";
+import { PageUpdates } from "./pageUpdates";
 import { ShownMergeResult } from "./shownMergeResult";
-import type { TextHighlighter } from "./twoWayDiffPanel";
+import { HighlightFailures, highlightForView, type TextHighlighter, type ViewHighlights } from "./viewHighlighting";
 
 const VIEW_TYPE = "jwDiffer.mergeView";
 const NONCE_BYTES = 16;
-/** How long a render waits for highlighting before showing plain text. */
-const HIGHLIGHT_TIMEOUT_MS = 3_000;
 /** How long a colour theme redraw waits for the page to send the edit it holds back. */
 const HELD_BACK_EDIT_TIMEOUT_MS = 500;
 /** The `shownPage` while no page takes messages: pages are numbered from 1. */
@@ -73,6 +79,23 @@ interface MergeContext {
   readonly languageId: string;
 }
 
+/** The highlighting of the two read-only sides, which no merge action changes, so it carries on across redraws unless it fails. */
+interface SideHighlighting {
+  readonly highlighting: AbortController;
+  readonly view: Promise<ViewHighlights>;
+  /** The left and right side highlighted in full, once they are. */
+  complete: readonly HighlightedText[] | null;
+}
+
+/** The merge as a page shows it. */
+interface ShownMerge {
+  /** What the page's html was drawn from; `result` follows the edits made on it. */
+  readonly input: MergeViewInput;
+  readonly sides: SideHighlighting;
+  readonly result: ShownMergeResult;
+  readonly updates: PageUpdates;
+}
+
 /**
  * Hosts IntelliJ's merge dialog for one conflicted file. The result lives in
  * memory, starting from the common ancestor; Apply writes it to the file and
@@ -87,21 +110,25 @@ export class MergeViewPanel {
   private readonly disposables: vscode.Disposable[] = [];
   private context: MergeContext | null = null;
   private state: MergeState | null = null;
-  /** Side highlighting never changes until the colour theme does. */
-  private sideHighlights: Promise<readonly [HighlightedText, HighlightedText]> | null = null;
+  private sides: SideHighlighting | null = null;
+  /** The colour theme changed since `sides` began, so the next render highlights them again. */
+  private areSidesOutdated = false;
   /** Counts renders so a slow one never overwrites a newer page; each page carries its render's number. */
   private renderGeneration = 0;
   /** The number of the page the webview shows; messages a replaced page sent are dropped. */
   private shownPage = NO_PAGE;
-  private shownResult: ShownMergeResult | null = null;
+  /** The number of the latest page told that it is being replaced, which it then is. */
+  private toldPage = NO_PAGE;
+  private shown: ShownMerge | null = null;
   /**
    * Called once the shown page answers `redrawReady`, having sent the edit it held back, with where its caret was;
    * each wait removes its own when it ends. Any answer resumes every wait: it comes from the shown page, as answers
    * from replaced pages are dropped, and that page answers only once it took no more edits.
    */
   private readonly heldBackEditWaiters = new Set<(caret: ResultPosition | null) => void>();
-  /** Calls off the result highlighting still running for an earlier edit. */
-  private refreshAbort: AbortController | null = null;
+  /** Calls off the result highlighting still running for an earlier result or page. */
+  private resultHighlighting: AbortController | null = null;
+  private readonly highlightFailures: HighlightFailures;
   private readonly history = new MergeHistory();
   /** Apply writes the merge as it was asked for, so the merge takes no other message until it is done. */
   private isApplying = false;
@@ -109,6 +136,7 @@ export class MergeViewPanel {
   private isDisposed = false;
 
   private constructor(private readonly options: MergeViewPanelOptions) {
+    this.highlightFailures = new HighlightFailures(options.log);
     this.uri = options.document.uri;
     this.title = `Merge: ${path.basename(options.document.uri.fsPath)}`;
     this.panel = vscode.window.createWebviewPanel(
@@ -167,20 +195,24 @@ export class MergeViewPanel {
       return;
     }
     const generation = ++this.renderGeneration;
-    this.sideHighlights ??= this.highlightSides(state, context.languageId);
-    const [[leftHighlight, rightHighlight], resultHighlight] = await Promise.all([
-      this.sideHighlights,
-      this.highlight(state.resultLines.join("\n"), context.languageId),
+    const sides = this.highlightSides(state, context.languageId);
+    const highlighting = this.restartResultHighlighting();
+    const [sidesView, resultView] = await Promise.all([
+      sides.view,
+      this.highlightTexts([state.resultLines], context.languageId, highlighting.signal),
     ]);
     const isSuperseded = generation !== this.renderGeneration;
     if (isSuperseded || this.isDisposed) {
       return;
     }
-    // An edit typed while highlighting ran is already on the page, so the new page must show it too.
-    if (this.state !== state) {
+    // An edit typed while highlighting ran is already on the page, so the new page must show it too. One that left the
+    // text as it was still called this highlighting off.
+    if (this.state !== state || highlighting.signal.aborted) {
       return this.render(caret);
     }
-    const input = {
+    const [leftHighlight, rightHighlight] = sides.complete ?? sidesView.highlights;
+    const [resultHighlight] = resultView.highlights;
+    const input: MergeViewInput = {
       state,
       chunks: describeMerge(state, { wordLevel: isWordLevel() }),
       tally: tallyMerge(state),
@@ -190,7 +222,82 @@ export class MergeViewPanel {
     };
     this.panel.webview.html = new HtmlMergeViewRenderer().render(input, this.renderContext(context, generation, caret));
     this.shownPage = generation;
-    this.shownResult = new ShownMergeResult(resultLineMarkup(input), resultHighlight.styles);
+    const result = new ShownMergeResult(resultLineMarkup(input), resultHighlight.styles);
+    const updates = new PageUpdates((update) => this.panel.webview.postMessage(update));
+    const shown: ShownMerge = { input, sides, result, updates };
+    this.shown = shown;
+    void this.finishResult(resultView, highlighting.signal, shown);
+  }
+
+  /** The highlighting of both sides, started when there is none yet, the last one failed or the colour theme changed. */
+  private highlightSides(state: MergeState, languageId: string): SideHighlighting {
+    if (this.sides !== null && !this.areSidesOutdated) {
+      return this.sides;
+    }
+    this.sides?.highlighting.abort();
+    this.areSidesOutdated = false;
+    const highlighting = new AbortController();
+    const view = this.highlightTexts([state.leftLines, state.rightLines], languageId, highlighting.signal);
+    const sides: SideHighlighting = { highlighting, view, complete: null };
+    this.sides = sides;
+    void this.finishSides(sides);
+    return sides;
+  }
+
+  /** Colours the sides of the shown page once they are highlighted in full; a page drawn later has those colours from the start. */
+  private async finishSides(sides: SideHighlighting): Promise<void> {
+    const { rest } = await sides.view;
+    const isCompleteAlready = rest === null;
+    if (isCompleteAlready) {
+      return;
+    }
+    const complete = await rest;
+    if (complete === null) {
+      this.forgetSides(sides);
+      return;
+    }
+    sides.complete = complete;
+    const { shown } = this;
+    if (shown === null || shown.sides !== sides) {
+      return;
+    }
+    const [leftHighlight, rightHighlight] = complete;
+    const update: RecolorUpdate = { type: "recolor", page: this.shownPage, panes: recolorSides(shown.input, leftHighlight, rightHighlight) };
+    shown.updates.add(update);
+  }
+
+  /** Lets the next redraw highlight the sides again after they failed; nothing is redrawn for it, as that could fail without end. */
+  private forgetSides(sides: SideHighlighting): void {
+    if (this.sides === sides) {
+      this.sides = null;
+    }
+  }
+
+  /** Colours the result of `shown` once it is highlighted in full, unless it was edited or redrawn meanwhile. */
+  private async finishResult({ rest }: ViewHighlights, signal: AbortSignal, shown: ShownMerge): Promise<void> {
+    const complete = await rest;
+    if (complete === null || signal.aborted) {
+      return;
+    }
+    shown.updates.add(this.recolorResult(shown, shown.input.state, complete[0]));
+  }
+
+  private restartResultHighlighting(): AbortController {
+    this.resultHighlighting?.abort();
+    this.resultHighlighting = new AbortController();
+    return this.resultHighlighting;
+  }
+
+  private highlightTexts(texts: readonly (readonly string[])[], languageId: string, signal: AbortSignal): Promise<ViewHighlights> {
+    return highlightForView({
+      texts: texts.map((lines) => lines.join("\n")),
+      languageId,
+      highlighter: this.options.highlighter,
+      signal,
+      title: this.title,
+      log: this.options.log,
+      failures: this.highlightFailures,
+    });
   }
 
   /**
@@ -235,6 +342,7 @@ export class MergeViewPanel {
     const answered = new Promise<ResultPosition | null>((resolve) => (resume = resolve));
     this.heldBackEditWaiters.add(resume);
     const timer = setTimeout(() => resume(null), HELD_BACK_EDIT_TIMEOUT_MS);
+    this.toldPage = this.shownPage;
     const notice: MergeRedrawNotice = { type: "redrawing", page: this.shownPage };
     void this.panel.webview.postMessage(notice);
     const caret = await answered;
@@ -254,6 +362,7 @@ export class MergeViewPanel {
         this.mediaUri("diffGeometry.js"),
         this.mediaUri("mergeLines.js"),
         this.mediaUri("overviewRuler.js"),
+        this.mediaUri("codeCells.js"),
         this.mediaUri("tooltip.js"),
         this.mediaUri("merge.js"),
       ],
@@ -266,41 +375,8 @@ export class MergeViewPanel {
     };
   }
 
-  private async highlightSides(state: MergeState, languageId: string): Promise<readonly [HighlightedText, HighlightedText]> {
-    return Promise.all([this.highlight(state.leftLines.join("\n"), languageId), this.highlight(state.rightLines.join("\n"), languageId)]);
-  }
-
-  /** Falls back to plain text when highlighting fails or outlasts its timeout. */
-  private async highlight(text: string, languageId: string): Promise<HighlightedText> {
-    return (await this.tryHighlight(text, languageId)) ?? unstyledText(text);
-  }
-
-  /** Null when highlighting fails, outlasts its timeout or is called off through `signal`; only a failure is logged. */
-  private async tryHighlight(text: string, languageId: string, signal?: AbortSignal): Promise<HighlightedText | null> {
-    const abort = new AbortController();
-    signal?.addEventListener("abort", () => abort.abort());
-    let timer: NodeJS.Timeout | undefined;
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        abort.abort();
-        reject(new Error("Highlighting timed out."));
-      }, HIGHLIGHT_TIMEOUT_MS);
-    });
-    const options = { signal: abort.signal, deadline: performance.now() + TOKENIZE_TIME_BUDGET_MS };
-    try {
-      return await Promise.race([this.options.highlighter.highlight(text, languageId, options), timeout]);
-    } catch (error) {
-      if (!signal?.aborted) {
-        this.options.log(`Syntax highlighting failed for ${this.title}; showing plain text. ${messageOf(error)}`);
-      }
-      return null;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
   private onColorsChanged(): void {
-    this.sideHighlights = null;
+    this.areSidesOutdated = true;
     void this.redrawTypingPage();
   }
 
@@ -343,9 +419,12 @@ export class MergeViewPanel {
   }
 
   private async dispatch(message: MergeMessage, state: MergeState): Promise<void> {
+    if (message.type === "ready") {
+      return this.bringPageUpToDate(state);
+    }
     if (message.type === "redrawReady") {
       // The page sent the edit it held back before answering, so the merge holds that edit by now.
-      this.heldBackEditWaiters.forEach((resume) => resume(message.caret));
+      this.resumeHeldBackEditWaiters(message.caret);
       return;
     }
     if (message.type === "apply") {
@@ -363,8 +442,8 @@ export class MergeViewPanel {
     this.history.record(state, this.state);
     // Result edits are already on the page; rebuilding it would lose keystrokes, the caret and undo.
     if (isLineEdit(message)) {
-      this.shownResult?.noteEdit(message);
-      void this.refreshResultHighlight(message.page, this.state);
+      this.shown?.result.noteEdit(message);
+      void this.refreshResultHighlight(this.state);
     }
     if (message.type === "editLine") {
       return;
@@ -376,6 +455,35 @@ export class MergeViewPanel {
     await this.render();
   }
 
+  private resumeHeldBackEditWaiters(caret: ResultPosition | null): void {
+    this.heldBackEditWaiters.forEach((resume) => resume(caret));
+  }
+
+  /**
+   * Unlocks a page that has loaded, once it has the colours it lacks. A page that starts over, as in another window, is
+   * back at its html: it stays locked when a new page replaces it anyway, or has to because its html lacks edits made
+   * since, so nothing is typed into it that would be lost.
+   */
+  private async bringPageUpToDate(state: MergeState): Promise<void> {
+    const { shown } = this;
+    const isBeingReplaced = this.renderGeneration !== this.shownPage;
+    if (shown === null || isBeingReplaced) {
+      return;
+    }
+    if (this.toldPage === this.shownPage) {
+      // It loaded anew instead of answering, so there is no edit to wait for.
+      this.resumeHeldBackEditWaiters(null);
+      return;
+    }
+    if (shown.input.state !== state) {
+      this.shownPage = NO_PAGE;
+      return this.render();
+    }
+    shown.updates.onReady();
+    const notice: MergeUnlockNotice = { type: "unlock", page: this.shownPage };
+    await this.panel.webview.postMessage(notice);
+  }
+
   /** Tells the page where the chunks moved, so it can redraw tints and ribbons around the lines it added or removed itself. */
   private async postLayout(page: number, seq: number, state: MergeState): Promise<void> {
     const data = mergeClientData(state, describeMerge(state, { wordLevel: false }));
@@ -384,26 +492,41 @@ export class MergeViewPanel {
   }
 
   /**
-   * Highlights the edited result and sends the page the lines whose markup changed; an edit made meanwhile calls
-   * the run off. A failed run sends nothing, leaving the page's colours as they were rather than plain.
+   * Highlights the edited result and sends the page the lines whose markup changed; an edit made or a page drawn
+   * meanwhile calls the run off. A failed run sends nothing, leaving the page's colours as they were rather than plain.
+   * A page that loads anew needs the colours again only when the edit changed nothing: one that lacks edits is redrawn.
    */
-  private async refreshResultHighlight(page: number, state: MergeState): Promise<void> {
-    const { context, shownResult } = this;
-    if (context === null || shownResult === null) {
+  private async refreshResultHighlight(state: MergeState): Promise<void> {
+    const { context, shown } = this;
+    if (context === null || shown === null) {
       return;
     }
-    this.refreshAbort?.abort();
-    const abort = new AbortController();
-    this.refreshAbort = abort;
-    const highlight = await this.tryHighlight(state.resultLines.join("\n"), context.languageId, abort.signal);
-    if (highlight === null || abort.signal.aborted || this.state !== state || this.shownResult !== shownResult || this.isDisposed) {
-      return;
+    const { signal } = this.restartResultHighlighting();
+    try {
+      const highlight = await this.options.highlighter.highlight(state.resultLines.join("\n"), context.languageId, { signal });
+      if (signal.aborted) {
+        return;
+      }
+      const update = this.recolorResult(shown, state, highlight);
+      if (shown.input.state === state) {
+        shown.updates.add(update);
+      } else {
+        await this.panel.webview.postMessage(update);
+      }
+    } catch (error) {
+      if (!signal.aborted) {
+        this.highlightFailures.report(`Syntax highlighting failed for ${this.title}; keeping the result's colours as they were.`, error);
+      }
     }
-    const resultHighlight = rebaseStyles(highlight, shownResult.styles);
+  }
+
+  /** The lines of the shown result that `highlight` draws differently; from now on the page counts as showing them so. */
+  private recolorResult(shown: ShownMerge, state: MergeState, highlight: HighlightedText): MergeHighlightUpdate {
+    const { result } = shown;
+    const resultHighlight = rebaseStyles(highlight, result.styles);
     const markup = resultLineMarkup({ state, chunks: describeMerge(state, { wordLevel: isWordLevel() }), resultHighlight });
-    const lines = shownResult.update(markup, resultHighlight.styles);
-    const update: MergeHighlightUpdate = { type: "highlight", page, seq: shownResult.seq, styles: renderTokenStyles(resultHighlight.styles, "result"), lines };
-    await this.panel.webview.postMessage(update);
+    const lines = result.update(markup, resultHighlight.styles);
+    return { type: "highlight", page: this.shownPage, seq: result.seq, styles: renderTokenStyles(resultHighlight.styles, "result"), lines };
   }
 
   /** Applies the result and closes the panel; the page stops taking edits once it asks, so it is redrawn when the result was not applied. */
@@ -456,6 +579,8 @@ export class MergeViewPanel {
 
   private dispose(): void {
     this.isDisposed = true;
+    this.sides?.highlighting.abort();
+    this.resultHighlighting?.abort();
     this.options.onDispose();
     for (const disposable of this.disposables) {
       disposable.dispose();
@@ -465,7 +590,7 @@ export class MergeViewPanel {
 }
 
 /** The merge state after a resolving or editing message. */
-function nextState(state: MergeState, message: Exclude<MergeMessage, { type: "apply" | "cancel" | "undo" | "redo" | "redrawReady" }>): MergeState {
+function nextState(state: MergeState, message: Exclude<MergeMessage, { type: "apply" | "cancel" | "undo" | "redo" | "redrawReady" | "ready" }>): MergeState {
   switch (message.type) {
     case "applySide":
       return applySide(state, message.chunk, message.side);

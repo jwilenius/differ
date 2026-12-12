@@ -1,3 +1,5 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { MAX_TOKENIZED_LINE_LENGTH, MAX_TOKENIZED_TEXT_LENGTH, TextMateHighlighter, type GrammarContribution } from "../highlight/textMateHighlighter";
@@ -28,12 +30,11 @@ function styledRuns(text: string, highlighted: HighlightedText): StyledRun[][] {
 
 describe("TextMateHighlighter", () => {
   let highlighter: TextMateHighlighter;
-  const problems: string[] = [];
 
   beforeAll(async () => {
     const customRules = [{ scope: "keyword", settings: { foreground: "#123456" } }];
     const { theme } = await resolveTextMateTheme(path.join(FIXTURES, "themes", "nested", "top.json"), customRules);
-    highlighter = new TextMateHighlighter({ wasmPath: WASM_PATH, grammars: GRAMMARS, theme, onProblem: (message) => problems.push(message) });
+    highlighter = new TextMateHighlighter({ wasmPath: WASM_PATH, grammars: GRAMMARS, theme });
   });
 
   it("colours tokens with the resolved theme, carries state across lines and applies injections", async () => {
@@ -95,10 +96,43 @@ describe("TextMateHighlighter", () => {
     expect(highlighted.styles).toEqual([{ color: null, fontStyle: 0 }]);
   });
 
-  it("leaves every line unstyled once the deadline has passed", async () => {
-    const highlighted = await highlighter.highlight("let\nlet", "source.demo", { deadline: performance.now() - 1 });
+  it("reports its progress, with the lines not tokenized yet unstyled", async () => {
+    const lineCount = 25_000;
+    const text = Array.from({ length: lineCount }, () => "let").join("\n");
+    let partial: HighlightedText | undefined;
+    let tokenizedLines = 0;
 
-    expect(highlighted.lines).toEqual([[{ length: 3, styleIndex: 0 }], [{ length: 3, styleIndex: 0 }]]);
+    const highlighted = await highlighter.highlight(text, "source.demo", {
+      onTokenizing: (progress) =>
+        // Runs when tokenizing first yields.
+        void setImmediate(() => {
+          partial = progress.snapshot();
+          tokenizedLines = progress.tokenizedLines;
+        }),
+    });
+
+    const colors = (shown: HighlightedText | undefined): (string | null | undefined)[] | undefined =>
+      shown?.lines.map(([token]) => shown.styles[token?.styleIndex ?? 0]?.color);
+    expect(tokenizedLines).toBeGreaterThan(0);
+    expect(tokenizedLines).toBeLessThan(lineCount);
+    expect(colors(partial)).toEqual([
+      ...Array.from({ length: tokenizedLines }, () => "#123456"),
+      ...Array.from({ length: lineCount - tokenizedLines }, () => null),
+    ]);
+    expect(colors(highlighted)).toEqual(Array.from({ length: lineCount }, () => "#123456"));
+  });
+
+  it("starts tokenizing only once the grammar has loaded, and never without one", async () => {
+    const started: string[] = [];
+    const highlightNoting = (scopeName: string): Promise<HighlightedText> =>
+      highlighter.highlight("let", scopeName, { onTokenizing: ({ tokenizedLines }) => started.push(`${scopeName} ${tokenizedLines}`) });
+
+    await highlightNoting("source.unknown");
+    const loading = highlightNoting("source.demo");
+    expect(started).toEqual([]);
+
+    await loading;
+    expect(started).toEqual(["source.demo 0"]);
   });
 
   it("yields while tokenizing and leaves the remaining lines unstyled once aborted", async () => {
@@ -125,32 +159,21 @@ describe("TextMateHighlighter", () => {
     expect(highlighted.lines).toHaveLength(lineCount);
   });
 
-  it("reports a grammar file that cannot be read and returns the text unstyled", async () => {
-    const broken = new TextMateHighlighter({
-      wasmPath: WASM_PATH,
-      grammars: [{ scopeName: "source.broken", path: path.join(FIXTURES, "missing.json") }],
-      theme: { settings: [] },
-      onProblem: (message) => problems.push(message),
-    });
+  it("fails when a grammar file cannot be read, and loads it once it can be", async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "jw-differ-grammar-"));
+    const grammarPath = path.join(directory, "demo.json");
+    const recovering = new TextMateHighlighter({ wasmPath: WASM_PATH, grammars: [{ scopeName: "source.demo", path: grammarPath }], theme: { settings: [] } });
+    let started = 0;
+    const highlight = (): Promise<HighlightedText> => recovering.highlight("let", "source.demo", { onTokenizing: () => (started += 1) });
 
-    const highlighted = await broken.highlight("x", "source.broken");
-
-    expect(highlighted.lines).toEqual([[{ length: 1, styleIndex: 0 }]]);
-    expect(problems.at(-1)).toContain("Cannot load grammar source.broken");
-  });
-
-  it("reports a grammar that keeps failing to load only once", async () => {
-    const reported: string[] = [];
-    const broken = new TextMateHighlighter({
-      wasmPath: WASM_PATH,
-      grammars: [{ scopeName: "source.broken", path: path.join(FIXTURES, "missing.json") }],
-      theme: { settings: [] },
-      onProblem: (message) => reported.push(message),
-    });
-
-    await broken.highlight("x", "source.broken");
-    await broken.highlight("y", "source.broken");
-
-    expect(reported).toHaveLength(1);
+    try {
+      await expect(Promise.all([highlight(), highlight()])).rejects.toThrow("Cannot load grammar source.demo");
+      expect(started).toBe(0);
+      fs.copyFileSync(path.join(FIXTURES, "demo.tmLanguage.json"), grammarPath);
+      await highlight();
+      expect(started).toBe(1);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
   });
 });

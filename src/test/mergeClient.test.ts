@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ResultPosition } from "../model/mergeHistory";
 import { acceptSide, startMerge, tallyMerge, type MergeState } from "../model/mergeSession";
 import { describeMerge } from "../model/mergeView";
 import type { HighlightedText } from "../model/syntaxTokens";
@@ -18,7 +19,7 @@ function unstyled(lines: readonly string[]): HighlightedText {
   return { styles: [{ color: null, fontStyle: 0 }], lines: lines.map((line) => [{ length: line.length, styleIndex: 0 }]) };
 }
 
-function openPage(state: MergeState = startMerge(BASE, LEFT, RIGHT)): MergePage {
+function renderPage(state: MergeState, caret: ResultPosition | null): string {
   const input = {
     state,
     chunks: describeMerge(state, { wordLevel: true }),
@@ -27,7 +28,7 @@ function openPage(state: MergeState = startMerge(BASE, LEFT, RIGHT)): MergePage 
     rightHighlight: unstyled(state.rightLines),
     resultHighlight: unstyled(state.resultLines),
   };
-  const html = new HtmlMergeViewRenderer().render(input, {
+  return new HtmlMergeViewRenderer().render(input, {
     nonce: "abcdefghijklmnop0123",
     cspSource: "https://res",
     title: "Merge: a.ts",
@@ -38,9 +39,23 @@ function openPage(state: MergeState = startMerge(BASE, LEFT, RIGHT)): MergePage 
     resultPath: "a.ts",
     isSidesSwapped: false,
     page: PAGE,
-    caret: null,
+    caret,
   });
-  return new MergePage(html);
+}
+
+/** A page that has loaded and waits for the host to say that it is current. */
+function openLockedPage(state: MergeState = startMerge(BASE, LEFT, RIGHT), caret: ResultPosition | null = null): MergePage {
+  return new MergePage(renderPage(state, caret));
+}
+
+function unlock(page: MergePage): void {
+  page.receive({ type: "unlock", page: PAGE });
+}
+
+function openPage(state?: MergeState): MergePage {
+  const page = openLockedPage(state);
+  unlock(page);
+  return page;
 }
 
 function editLine(line: number, text: string): PostedMessage {
@@ -196,6 +211,86 @@ describe("a held-back result edit", () => {
     vi.runAllTimers();
 
     expect(page.posted).toEqual(expected);
+  });
+});
+
+describe("a page the host has not confirmed yet", () => {
+  const isUnavailable = (button: FakeElement): boolean => button.disabled && button.dataset.tooltip === "Unavailable while the merge view updates";
+
+  it("takes no typing, no action and no undo step, as it may lack edits made on it before it loaded anew", () => {
+    const page = openLockedPage();
+    const cell = page.resultCell(0);
+    const buttons = page.document.querySelectorAll("button");
+    const isUnavailableThroughout = buttons.every(isUnavailable);
+
+    page.type(cell, "a!");
+    page.key(cell, { key: "Enter" });
+    buttons.forEach((button) => page.click(button));
+    page.key(page.document.body, { key: "z", keyCode: 90, ctrlKey: true });
+    page.key(page.document.body, { key: "y", keyCode: 89, ctrlKey: true });
+    vi.runAllTimers();
+
+    expect(isUnavailableThroughout).toBe(true);
+    expect(page.posted).toEqual([]);
+  });
+
+  it("is locked by its markup already, before its scripts run", () => {
+    expect(renderPage(startMerge(BASE, LEFT, RIGHT), null)).toMatch(/id="scroll-result" inert>/);
+  });
+
+  it("takes edits and actions once the host unlocks it, with its buttons as they were", () => {
+    const page = openLockedPage(acceptSide(startMerge(BASE, LEFT, RIGHT), "left"));
+    unlock(page);
+
+    page.type(page.resultCell(0), "a!");
+    page.click(page.button((button) => button.id === "apply"));
+
+    expect(page.posted).toEqual([editLine(0, "a!"), { type: "apply", page: PAGE }]);
+  });
+
+  it("takes the undo and redo steps asked for while it was locked once the host unlocks it", () => {
+    const page = openLockedPage();
+
+    page.key(page.document.body, { key: "z", keyCode: 90, ctrlKey: true });
+    page.key(page.document.body, { key: "y", keyCode: 89, ctrlKey: true });
+    const postedWhileLocked = page.posted.length;
+    unlock(page);
+
+    expect(postedWhileLocked).toBe(0);
+    expect(page.posted).toEqual([{ type: "undo", page: PAGE }, { type: "redo", page: PAGE }]);
+  });
+
+  it("gives each button its own state and tooltip back", () => {
+    const page = openLockedPage(acceptSide(startMerge(BASE, LEFT, RIGHT), "left"));
+
+    unlock(page);
+
+    const next = page.button((button) => button.id === "next");
+    const others = page.document.querySelectorAll("button").filter((button) => button.id !== "next" && button.id !== "prev");
+    expect([next.disabled, next.dataset.tooltip]).toEqual([true, "No unresolved changes to go to"]);
+    expect(others.some(isUnavailable)).toBe(false);
+    const nothingLeftToApply = others.filter((button) => button.dataset.nonConflicting !== undefined);
+    expect(others.filter((button) => button.disabled)).toEqual(nothingLeftToApply);
+  });
+
+  it("takes the caret of the step that drew it only once it can be typed in", () => {
+    const page = openLockedPage(undefined, { line: 1, column: 1 });
+    const focusedWhileLocked = page.document.activeElement;
+
+    unlock(page);
+
+    expect(focusedWhileLocked).not.toBe(page.resultCell(1));
+    expect(page.document.activeElement).toBe(page.resultCell(1));
+  });
+
+  it("stays locked when the host is about to replace it", () => {
+    const page = openLockedPage();
+
+    page.receive({ type: "redrawing", page: PAGE });
+    page.type(page.resultCell(0), "a!");
+    vi.runAllTimers();
+
+    expect(page.posted).toEqual([{ type: "redrawReady", caret: null, page: PAGE }]);
   });
 });
 
@@ -490,6 +585,93 @@ describe("Enter over a selection within a result line", () => {
     expect(selection.isCollapsed).toBe(true);
     expect(selection.focusNode!.parentElement!.closest(".code[data-line]")).toBe(cells[1]);
     expect(selection.focusOffset).toBe(0);
+  });
+});
+
+describe("recoloring", () => {
+  /** Two characters, then the rest of the line, as separate tokens. */
+  const markup = (text: string): string => `<span class="tk-result-0">${text.slice(0, 2)}</span><span class="tk-result-1">${text.slice(2)}</span>`;
+  const sideLines = (page: MergePage, side: string): FakeElement[] => page.document.getElementById(`scroll-${side}`)!.querySelectorAll(".code");
+
+  it("says once it takes messages", () => {
+    expect(openPage().postedOnLoad).toEqual([{ type: "ready", page: PAGE }]);
+  });
+
+  it("colours the sides' lines in place, keeping an edit of the result that is not sent yet", () => {
+    const page = openPage();
+    const cell = page.resultCell(1);
+    page.type(cell, "typed");
+    const recolor = {
+      type: "recolor",
+      page: PAGE,
+      panes: [
+        { pane: "left", styles: ".tk-left-0{color:#569cd6}", lines: [{ line: 1, html: '<span class="tk-left-0">X</span>' }] },
+        { pane: "right", styles: "", lines: [] },
+      ],
+    };
+
+    page.receive(recolor);
+
+    expect(sideLines(page, "left")[1]!.querySelector("span")!.className).toBe("tk-left-0");
+    expect(page.document.getElementById("left-styles")!.textContent).toBe(".tk-left-0{color:#569cd6}");
+    expect(cell.textContent).toBe("typed");
+    vi.advanceTimersByTime(EDIT_DEBOUNCE_MS);
+    expect(page.posted).toEqual([editLine(1, "typed")]);
+  });
+
+  it("leaves the page alone for a page it replaced", () => {
+    const page = openPage();
+
+    page.receive({ type: "recolor", page: PAGE - 1, panes: [{ pane: "left", styles: "x", lines: [{ line: 1, html: "<b>X</b>" }] }] });
+
+    expect(sideLines(page, "left")[1]!.querySelector("b")).toBeNull();
+  });
+
+  it("colours the result in place, leaving out a line whose text is newer", () => {
+    const page = openPage(startMerge("first\nsecond", "first\nsecond", "first\nsecond"));
+    page.type(page.resultCell(1), "seconds");
+
+    page.receive({
+      type: "highlight",
+      page: PAGE,
+      seq: 0,
+      styles: "",
+      lines: [{ line: 0, text: "first", html: markup("first") }, { line: 1, text: "second", html: markup("second") }],
+    });
+
+    expect(page.resultCell(0).querySelectorAll("span")).toHaveLength(2);
+    expect(page.resultCell(1).querySelectorAll("span")).toEqual([]);
+    expect(page.resultCell(1).textContent).toBe("seconds");
+  });
+
+  it("keeps a selection across recoloured result lines, with the focus before the anchor", () => {
+    const page = openPage(startMerge("first\nsecond", "first\nsecond", "first\nsecond"));
+    const [first, second] = [page.resultCell(0), page.resultCell(1)];
+    // Every line starts out as one token.
+    const tokenTextOf = (cell: FakeElement): FakeText => textOf(cell.querySelector("span")!);
+    page.window.selection.setBaseAndExtent(tokenTextOf(second), 4, tokenTextOf(first), 3);
+
+    page.receive({
+      type: "highlight",
+      page: PAGE,
+      seq: 0,
+      styles: "",
+      lines: [{ line: 0, text: "first", html: markup("first") }, { line: 1, text: "second", html: markup("second") }],
+    });
+
+    const { anchorNode, anchorOffset, focusNode, focusOffset } = page.window.selection;
+    expect([second.contains(anchorNode!), anchorNode!.textContent, anchorOffset]).toEqual([true, "cond", 2]);
+    expect([first.contains(focusNode!), focusNode!.textContent, focusOffset]).toEqual([true, "rst", 1]);
+  });
+
+  it("does not touch a selection outside the recoloured lines", () => {
+    const page = openPage(startMerge("first\nsecond", "first\nsecond", "first\nsecond"));
+    page.select(textOf(page.resultCell(1)), 1, textOf(page.resultCell(1)), 3);
+    const restore = vi.spyOn(page.window.selection, "setBaseAndExtent");
+
+    page.receive({ type: "highlight", page: PAGE, seq: 0, styles: "", lines: [{ line: 0, text: "first", html: markup("first") }] });
+
+    expect(restore).not.toHaveBeenCalled();
   });
 });
 

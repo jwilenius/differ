@@ -4,8 +4,10 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as vscode from "vscode";
 import type { HighlightOptions } from "../highlight/textMateHighlighter";
-import { TwoWayDiffPanels, type FileStepResult, type TextHighlighter, type TwoWayDiffRequest } from "../host/vscode/twoWayDiffPanel";
+import { TwoWayDiffPanels, type FileStepResult, type TwoWayDiffRequest } from "../host/vscode/twoWayDiffPanel";
+import { HIGHLIGHT_TIMEOUT_MS, TOKENIZE_TIME_BUDGET_MS, type TextHighlighter } from "../host/vscode/viewHighlighting";
 import type { HighlightedText } from "../model/syntaxTokens";
+import { ControlledHighlighter, RED as RED_COLOR, type ControlledRun } from "./controlledHighlighter";
 import { ColorThemeKind, changeColorThemeKind, changeConfiguration, resetVscodeMock, vscodeMock, type FakeWebviewPanel } from "./vscodeMock";
 
 const MEDIA_ROOT = vscode.Uri.file("/extension/media");
@@ -506,29 +508,164 @@ describe("TwoWayDiffPanels", () => {
     expect(recording.options[2]?.signal?.aborted).toBe(false);
   });
 
-  it("shares one tokenizing deadline between both sides", async () => {
-    const recording = highlighter(() => Promise.resolve(BLUE));
+  describe("highlighting that takes longer than the view waits", () => {
+    const BASE_TEXT = "same\nold";
+    const RESULT_TEXT = "same\nnew";
+    const GREEN = "#00ff00";
+    let textMate: ControlledHighlighter;
+    let diffPanels: TwoWayDiffPanels;
 
-    await panels(recording).open(request());
+    beforeEach(() => {
+      vi.useFakeTimers();
+      textMate = new ControlledHighlighter();
+      diffPanels = panels(textMate);
+    });
 
-    expect(recording.options[0]?.deadline).toBeGreaterThan(0);
-    expect(recording.options[0]).toBe(recording.options[1]);
-  });
+    function slowRequest(changes: Partial<TwoWayDiffRequest> = {}): ReturnType<typeof request> {
+      const { base, result } = request();
+      return request({ base: { ...base, text: BASE_TEXT }, result: { ...result, text: RESULT_TEXT }, ...changes });
+    }
 
-  it("shows plain text and logs once when highlighting never finishes", async () => {
-    vi.useFakeTimers();
-    const recording = highlighter(() => new Promise<HighlightedText>(() => undefined));
-    const opening = panels(recording).open(request());
+    /** Opens a diff whose sides have only their first line coloured when the wait is over. */
+    async function openPartlyColoured(changes: Partial<TwoWayDiffRequest> = {}): Promise<void> {
+      const opening = diffPanels.open(slowRequest(changes));
+      await vi.advanceTimersByTimeAsync(0);
+      textMate.runs.slice(-2).forEach((run) => run.startTokenizing(1));
+      await vi.advanceTimersByTimeAsync(TOKENIZE_TIME_BUDGET_MS);
+      await opening;
+    }
 
-    await vi.advanceTimersByTimeAsync(3_000);
-    await opening;
+    async function finishRuns(runs: readonly ControlledRun[], color = RED_COLOR): Promise<void> {
+      runs.forEach((run) => run.finish(color));
+      await vi.advanceTimersByTimeAsync(0);
+    }
 
-    const html = onlyPanel().webview.html;
-    expect(html).toContain("old");
-    expect(html).not.toContain("#0000ff");
-    expect(logged).toHaveLength(1);
-    expect(logged[0]).toContain("timed out");
-    expect(recording.options[0]?.signal?.aborted).toBe(true);
+    const secondLine = (pane: string, text: string): object => ({
+      pane,
+      styles: `.tk-${pane}-1{color:${RED_COLOR}}`,
+      lines: [{ line: 1, html: `<span class="word"><span class="tk-${pane}-1">${text}</span></span>` }],
+    });
+    const recolor = (page: number): object => ({ type: "recolor", page, panes: [secondLine("base", "old"), secondLine("result", "new")] });
+
+    it("shows the lines done so far, then colours the others in the page shown", async () => {
+      await openPartlyColoured();
+      const { webview } = onlyPanel();
+      expect(webview.html).toContain(RED_COLOR);
+      post({ type: "ready" });
+      expect(webview.postedSinceHtml).toEqual([]);
+
+      await finishRuns(textMate.runs);
+
+      expect(webview.postedSinceHtml).toEqual([recolor(shownPage())]);
+      expect(webview.htmlWrites).toBe(1);
+      expect(logged).toEqual([
+        "Syntax highlighting (typescript): 2 of 4 lines shown plain after 2000 ms; highlighting them in the background.",
+        "Syntax highlighting (typescript): background highlighting of 2 lines completed after 2000 ms.",
+      ]);
+    });
+
+    it("shows plain text when the grammar does not load in time, and colours it once it has", async () => {
+      const opening = diffPanels.open(slowRequest());
+      await vi.advanceTimersByTimeAsync(HIGHLIGHT_TIMEOUT_MS);
+      await opening;
+      post({ type: "ready" });
+      expect(onlyPanel().webview.html).not.toContain(RED_COLOR);
+
+      await finishRuns(textMate.runs);
+
+      expect(onlyPanel().webview.postedSinceHtml).toMatchObject([{ type: "recolor", panes: [{ lines: [{ line: 0 }, { line: 1 }] }, { lines: [{ line: 0 }, { line: 1 }] }] }]);
+    });
+
+    it("holds the colours back until the page takes messages, and sends them again to a page that loaded anew", async () => {
+      await openPartlyColoured();
+      const { webview } = onlyPanel();
+
+      await finishRuns(textMate.runs);
+      webview.fireDidReceiveMessage({ type: "ready", page: shownPage() + 1 });
+      expect(webview.postedSinceHtml).toEqual([]);
+
+      post({ type: "ready" });
+      expect(webview.postedSinceHtml).toEqual([recolor(shownPage())]);
+      post({ type: "ready" });
+      expect(webview.postedSinceHtml).toEqual([recolor(shownPage()), recolor(shownPage())]);
+    });
+
+    it("sends nothing and keeps the page when the background highlighting fails", async () => {
+      await openPartlyColoured();
+      post({ type: "ready" });
+
+      textMate.runs[0].fail("engine broke");
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(onlyPanel().webview.postedSinceHtml).toEqual([]);
+      expect(logged[1]).toContain("engine broke");
+      expect(textMate.runs[1].signal?.aborted).toBe(true);
+    });
+
+    it.each([
+      ["closing the tab", () => onlyPanel().dispose()],
+      ["shutting down", () => diffPanels.dispose()],
+    ])("is called off by %s", async (_label, close) => {
+      await openPartlyColoured();
+      const { webview } = onlyPanel();
+      post({ type: "ready" });
+
+      close();
+      expect(textMate.runs.map((run) => run.signal?.aborted)).toEqual([true, true]);
+      await finishRuns(textMate.runs);
+
+      expect(webview.postedSinceHtml).toEqual([]);
+      expect(logged).toHaveLength(1);
+    });
+
+    it("is called off by the next file, which never gets the colours of the one before", async () => {
+      await openPartlyColoured();
+      const replaced = [...textMate.runs];
+
+      await openPartlyColoured({ title: "util.ts" });
+      post({ type: "ready" });
+      expect(replaced.map((run) => run.signal?.aborted)).toEqual([true, true]);
+      await finishRuns(replaced, GREEN);
+      expect(onlyPanel().webview.postedSinceHtml).toEqual([]);
+
+      await finishRuns(textMate.runs.slice(2));
+      expect(onlyPanel().webview.postedSinceHtml).toEqual([recolor(shownPage())]);
+    });
+
+    it("calls off the refresh of a file replaced while a theme change refreshed it", async () => {
+      await openPartlyColoured();
+      const opening = diffPanels.open(slowRequest({ title: "util.ts" }));
+      await vi.advanceTimersByTimeAsync(0);
+      const nextFile = textMate.runs.slice(2);
+
+      changeColorThemeKind(ColorThemeKind.Light);
+      await vi.advanceTimersByTimeAsync(0);
+      const refresh = textMate.runs.slice(4);
+      expect(refresh.map((run) => run.signal?.aborted)).toEqual([false, false]);
+      await finishRuns(nextFile);
+      await opening;
+
+      expect(onlyPanel().title).toBe("util.ts");
+      expect(refresh.map((run) => run.signal?.aborted)).toEqual([true, true]);
+    });
+
+    it("starts again in the new colours when the theme changes, dropping the old ones", async () => {
+      await openPartlyColoured();
+      const { webview } = onlyPanel();
+      post({ type: "ready" });
+      const replaced = [...textMate.runs];
+
+      changeColorThemeKind(ColorThemeKind.Light);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(replaced.map((run) => run.signal?.aborted)).toEqual([true, true]);
+      await finishRuns(replaced);
+      expect(webview.postedSinceHtml).toEqual([]);
+
+      await finishRuns(textMate.runs.slice(2), GREEN);
+      expect(webview.html).toContain(GREEN);
+      expect(webview.html).not.toContain(RED_COLOR);
+      expect(webview.postedSinceHtml).toEqual([]);
+    });
   });
 
   it("re-highlights the shown file when the colour theme or token colours change", async () => {

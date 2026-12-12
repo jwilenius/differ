@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { acceptSide, applySide, startMerge, tallyMerge, type MergeState } from "../model/mergeSession";
 import { describeMerge } from "../model/mergeView";
 import type { HighlightedText } from "../model/syntaxTokens";
-import { HtmlMergeViewRenderer, resultLineMarkup, type MergeClientData, type MergeViewRenderContext } from "../render/html/mergeViewRenderer";
+import { HtmlMergeViewRenderer, recolorSides, resultLineMarkup, type MergeClientData, type MergeViewRenderContext } from "../render/html/mergeViewRenderer";
 
 const CLIENT_SOURCE = fs.readFileSync(path.join(__dirname, "..", "..", "media", "merge.js"), "utf8");
 
@@ -13,7 +13,7 @@ const CONTEXT: MergeViewRenderContext = {
   cspSource: "https://res",
   title: "Merge: a.ts",
   styleUris: ["https://res/diff.css", "https://res/merge.css", "https://res/tooltip.css"],
-  scriptUris: ["https://res/diffGeometry.js", "https://res/mergeLines.js", "https://res/overviewRuler.js", "https://res/tooltip.js", "https://res/merge.js"],
+  scriptUris: ["https://res/diffGeometry.js", "https://res/mergeLines.js", "https://res/overviewRuler.js", "https://res/codeCells.js", "https://res/tooltip.js", "https://res/merge.js"],
   leftLabel: "main",
   rightLabel: "feature/<sku>",
   resultPath: "src/a.ts",
@@ -331,5 +331,30 @@ describe("HtmlMergeViewRenderer", () => {
         expect(html).not.toMatch(/\stitle=/);
       }
     });
+  });
+});
+
+describe("recolorSides", () => {
+  it("gives each side the lines whose highlighting was missing, with the side's own stylesheet", () => {
+    const state = startMerge(BASE, LEFT, RIGHT);
+    const input = {
+      state,
+      chunks: describeMerge(state, { wordLevel: false }),
+      tally: tallyMerge(state),
+      leftHighlight: unstyled(state.leftLines),
+      rightHighlight: unstyled(state.rightLines),
+      resultHighlight: unstyled(state.resultLines),
+    };
+    const keyword = { color: "#569cd6", fontStyle: 0 };
+    const plain = { color: null, fontStyle: 0 };
+    const withKeyword = (lines: readonly string[], keywordLine: number): HighlightedText => ({
+      styles: [keyword, plain],
+      lines: lines.map((line, index) => [{ length: line.length, styleIndex: index === keywordLine ? 0 : 1 }]),
+    });
+
+    expect(recolorSides(input, withKeyword(state.leftLines, 3), withKeyword(state.rightLines, 6))).toEqual([
+      { pane: "left", styles: ".tk-left-1{color:#569cd6}", lines: [{ line: 3, html: '<span class="tk-left-1">D</span>' }] },
+      { pane: "right", styles: ".tk-right-1{color:#569cd6}", lines: [{ line: 6, html: '<span class="tk-right-1">g</span>' }] },
+    ]);
   });
 });

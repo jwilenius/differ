@@ -8,7 +8,7 @@ import type { FakeElement } from "./historyClientFixture";
 /** The client's hover delay, about VS Code's. */
 const SHOW_DELAY_MS = 500;
 /** The scripts the diff page loads, in its order. */
-const DIFF_CLIENT_SOURCE = clientSource(["diffGeometry.js", "overviewRuler.js", "tooltip.js", "diff.js"]);
+const DIFF_CLIENT_SOURCE = clientSource(["diffGeometry.js", "overviewRuler.js", "codeCells.js", "tooltip.js", "diff.js"]);
 
 function unstyled(text: string): HighlightedText {
   return { styles: [{ color: null, fontStyle: 0 }], lines: text.split("\n").map((line) => [{ length: line.length, styleIndex: 0 }]) };
@@ -27,6 +27,7 @@ function open(baseText: string, resultText: string): FakeWebview {
       assets: { styleUri: "res://diff.css", scriptUri: "res://diff.js", cspSource: "res:" },
       geometryScriptUri: "res://diffGeometry.js",
       overviewRulerScriptUri: "res://overviewRuler.js",
+      codeCellsScriptUri: "res://codeCells.js",
       tooltipScriptUri: "res://tooltip.js",
       tooltipStyleUri: "res://tooltip.css",
       nonce: "abcdefghijklmnop0123",

@@ -5,7 +5,7 @@ import type { MergeState, MergeTally } from "../../model/mergeSession";
 import type { ChunkTint, ChunkView } from "../../model/mergeView";
 import type { HighlightedText } from "../../model/syntaxTokens";
 import type { LineRange } from "../../model/twoWayDiff";
-import { renderCode, renderTokenStyles } from "./codeMarkup";
+import { recolorPane, renderLineCode, renderTokenStyles, type PaneCode, type PaneRecolor } from "./codeMarkup";
 import { escapeHtml, renderOverviewRuler } from "./webviewMarkup";
 
 export interface MergeViewInput {
@@ -66,15 +66,13 @@ export interface MergeClientData {
 type Pane = MergeSide | "result";
 
 /** What one pane draws: its lines, and per line the chunk tint, the 1px gap markers, changed words and gutter actions. */
-interface PaneLayout {
+interface PaneLayout extends PaneCode {
   readonly pane: Pane;
   /** Bare lines: a `\r` would reach the page as a line break, so callers normalize line endings first. */
   readonly lines: readonly string[];
-  readonly highlight: HighlightedText;
   readonly tints: ReadonlyMap<number, ChunkTint>;
   /** Empty ranges by the line they precede; the line count stands for "after the last line". */
   readonly gaps: ReadonlyMap<number, ChunkTint>;
-  readonly words: ReadonlyMap<number, readonly WordSpan[]>;
   /** The chunks whose apply/ignore buttons sit on a line; a gap before the last line shares it with a gap ending the file. */
   readonly actions: ReadonlyMap<number, readonly ChunkAction[]>;
 }
@@ -100,7 +98,8 @@ const CANCEL_TITLE = "Close without writing the file; asks first when the merge 
  *
  * Client contract: `#merge[data-merge]` holds {@link MergeClientData} and `#merge[data-page]` the page number;
  * `#merge[data-caret-line][data-caret-column]`, when present, the result position the client puts the caret at;
- * `style#result-styles` holds the result's token styles, which the client replaces with re-highlighted ones;
+ * `style#left-styles`, `style#result-styles` and `style#right-styles` hold the panes' token styles, which the client
+ * replaces with re-highlighted ones;
  * scrollers `#scroll-left`, `#scroll-result`, `#scroll-right` contain one
  * `.line` per text line; `svg#connectors-left` / `svg#connectors-right` sit in
  * the strips; `#overview` is the overview ruler at the right edge; a result `.line` holds `.num` and `.code[data-line]`, which the
@@ -115,7 +114,6 @@ export class HtmlMergeViewRenderer {
     }
     const { nonce } = context;
     const csp = ["default-src 'none'", `style-src ${context.cspSource} 'nonce-${nonce}'`, `script-src 'nonce-${nonce}'`].join("; ");
-    const sideTokenStyles = renderTokenStyles(input.leftHighlight.styles, "left") + renderTokenStyles(input.rightHighlight.styles, "right");
     const styles = context.styleUris.map((uri) => `<link href="${escapeHtml(uri)}" rel="stylesheet">`).join("\n");
     const scripts = context.scriptUris.map((uri) => `<script nonce="${nonce}" src="${escapeHtml(uri)}"></script>`).join("\n");
 
@@ -125,8 +123,9 @@ export class HtmlMergeViewRenderer {
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="${escapeHtml(csp)}">
 ${styles}
-<style nonce="${nonce}">${sideTokenStyles}</style>
+<style nonce="${nonce}" id="left-styles">${renderTokenStyles(input.leftHighlight.styles, "left")}</style>
 <style nonce="${nonce}" id="result-styles">${renderTokenStyles(input.resultHighlight.styles, "result")}</style>
+<style nonce="${nonce}" id="right-styles">${renderTokenStyles(input.rightHighlight.styles, "right")}</style>
 <title>${escapeHtml(context.title)}</title>
 </head>
 <body>
@@ -150,6 +149,11 @@ ${scripts}
 </body>
 </html>`;
   }
+}
+
+/** What changes on the read-only sides of the page drawn from `input` once they are highlighted in full. */
+export function recolorSides(input: MergeViewInput, leftHighlight: HighlightedText, rightHighlight: HighlightedText): PaneRecolor[] {
+  return [recolorPane("left", layoutSide(input, "left"), leftHighlight), recolorPane("right", layoutSide(input, "right"), rightHighlight)];
 }
 
 /** The chunk layout the client draws from; result edits change only the result ranges and line count. */
@@ -328,12 +332,13 @@ function renderPane(layout: PaneLayout): string {
   // One line holding two chunks' buttons widens the whole gutter, which would otherwise jut out there.
   const isDouble = [...layout.actions.values()].some((chunks) => chunks.length > 1);
   const classes = `scroller pane-${layout.pane}${isDouble ? " double-acts" : ""}`;
-  return `<div class="${classes}" id="scroll-${layout.pane}"><div class="lines">${lines}</div></div>`;
+  // `media/merge.js` lifts it once the host says the page is current: typed before that, an edit could be lost.
+  const inert = layout.pane === "result" ? " inert" : "";
+  return `<div class="${classes}" id="scroll-${layout.pane}"${inert}><div class="lines">${lines}</div></div>`;
 }
 
 function lineMarkup(layout: PaneLayout, index: number): LineMarkup {
-  const text = layout.lines[index];
-  return { text, html: renderCode(text, layout.highlight.lines[index] ?? [], layout.words.get(index) ?? [], layout.pane) };
+  return { text: layout.lines[index], html: renderLineCode(layout.pane, layout, index) };
 }
 
 function renderLine(layout: PaneLayout, index: number): string {

@@ -8,7 +8,7 @@ import * as vm from "node:vm";
 
 const MEDIA_ROOT = path.join(__dirname, "..", "..", "media");
 /** The scripts the merge page loads, in its order; they share one global scope. */
-const CLIENT_SOURCES = ["diffGeometry.js", "mergeLines.js", "overviewRuler.js", "tooltip.js", "merge.js"].map((name) => fs.readFileSync(path.join(MEDIA_ROOT, name), "utf8"));
+const CLIENT_SOURCES = ["diffGeometry.js", "mergeLines.js", "overviewRuler.js", "codeCells.js", "tooltip.js", "merge.js"].map((name) => fs.readFileSync(path.join(MEDIA_ROOT, name), "utf8"));
 
 const VOID_TAGS = new Set(["meta", "link", "input", "br", "img", "hr"]);
 const TOKEN_PATTERN = /<!--[\s\S]*?-->|<!DOCTYPE[^>]*>|<\/([a-zA-Z0-9]+)\s*>|<([a-zA-Z0-9]+)((?:\s+[a-zA-Z_:][-a-zA-Z0-9_:.]*(?:="[^"]*")?)*)\s*(\/?)>/g;
@@ -202,6 +202,11 @@ export class FakeElement extends FakeNode {
   set textContent(text: string) {
     [...this.childNodes].forEach((child) => child.remove());
     this.append(new FakeText(text));
+  }
+
+  /** Replaces the content with the markup's, parsed as the page's own is. */
+  set innerHTML(html: string) {
+    this.replaceChildren(...parseDocument(html).childNodes);
   }
 
   setAttribute(name: string, value: string): void {
@@ -493,6 +498,14 @@ class FakeSelection {
     this.range = range;
   }
 
+  setBaseAndExtent(anchorNode: FakeNode, anchorOffset: number, focusNode: FakeNode, focusOffset: number): void {
+    const anchor = new FakeRange();
+    anchor.setStart(anchorNode, anchorOffset);
+    anchor.collapse(true);
+    this.addRange(anchor);
+    this.extend(focusNode, focusOffset);
+  }
+
   removeAllRanges(): void {
     this.range = null;
   }
@@ -597,6 +610,10 @@ function parseDocument(html: string): FakeDocument {
       stack.push(element);
     }
   }
+  const trailingText = html.slice(textStart);
+  if (trailingText !== "") {
+    stack[stack.length - 1]!.append(new FakeText(decodeEntities(trailingText)));
+  }
   return document;
 }
 
@@ -610,7 +627,10 @@ export interface PostedMessage {
  * and plays the user and the browser. User input never reaches an inert subtree, as in a browser.
  */
 export class MergePage {
+  /** What the page posted since it loaded. */
   readonly posted: PostedMessage[] = [];
+  /** What the page posted while it loaded. */
+  readonly postedOnLoad: readonly PostedMessage[];
   readonly document: FakeDocument;
   readonly window = new FakeWindow();
   /** Called as each message is posted, to see the page at that moment. */
@@ -640,6 +660,7 @@ export class MergePage {
       NodeFilter: { SHOW_TEXT },
     });
     CLIENT_SOURCES.forEach((source) => vm.runInContext(source, context));
+    this.postedOnLoad = this.posted.splice(0);
   }
 
   resultCell(line: number): FakeElement {

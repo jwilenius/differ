@@ -1,6 +1,6 @@
-// Three-way merge client. The geometry it uses comes from diffGeometry.js and the
-// overview ruler from overviewRuler.js, which the page loads first; this wiring
-// runs only inside a webview.
+// Three-way merge client. The geometry it uses comes from diffGeometry.js, the
+// overview ruler from overviewRuler.js, and text positions and recoloring from
+// codeCells.js, which the page loads first; this wiring runs only inside a webview.
 //
 // The result pane leads: the side panes follow it through anchors built from
 // the chunks, and scrolling a side moves the result, which moves the other side.
@@ -56,6 +56,10 @@
   let numberedEdits = [];
   /** An IME composition in the result; re-highlighting its line would end it. */
   let isComposing = false;
+  /** Until the host says that this page shows the merge as it is: one that loaded anew may lack edits, and is then replaced. */
+  let isLocked = true;
+  /** The undo and redo steps asked for while the page is locked, which go to the host once it is not. */
+  const heldSteps = [];
   /** The page is rebuilt after every action; the panel title tells one merge from another. */
   const scrollStateKey = document.title;
 
@@ -254,11 +258,28 @@
    */
   function awaitRedraw() {
     flushPendingEdit();
+    disableEditing();
+  }
+
+  /** Makes the result read-only and the buttons unavailable; returns what undoes that. */
+  function disableEditing() {
+    const buttons = Array.from(document.querySelectorAll("button"), (button) => ({
+      button,
+      isDisabled: button.disabled,
+      tooltip: button.dataset.tooltip,
+    }));
     scrollers.result.inert = true;
-    for (const button of document.querySelectorAll("button")) {
+    for (const { button } of buttons) {
       button.disabled = true;
       button.dataset.tooltip = "Unavailable while the merge view updates";
     }
+    return () => {
+      scrollers.result.inert = false;
+      for (const { button, isDisabled, tooltip } of buttons) {
+        button.disabled = isDisabled;
+        button.dataset.tooltip = tooltip;
+      }
+    };
   }
 
   function actionOf(button) {
@@ -428,6 +449,10 @@
 
   /** Undo and redo replace the page, as resolving actions do. */
   function stepHistory(step) {
+    if (isLocked) {
+      heldSteps.push(step);
+      return;
+    }
     post({ type: step });
     awaitRedraw();
   }
@@ -711,35 +736,20 @@
   }
 
   /**
-   * Colours result lines again after the host highlighted the edited result. Each line follows the edits
-   * numbered since, and keeps its markup when its text changed meanwhile: a later update brings that.
+   * Colours result lines again after the host highlighted the result further, or again after an edit. Each line
+   * follows the edits numbered since, and keeps its markup when its text changed meanwhile: a later update brings that.
    */
   function applyHighlight(update) {
     numberedEdits = numberedEdits.filter((edit) => edit.seq > update.seq);
     document.getElementById("result-styles").textContent = update.styles;
     const cells = resultLines.querySelectorAll(".code[data-line]");
-    for (const { line, text, html } of update.lines) {
+    const replacements = update.lines.flatMap(({ line, text, html }) => {
       const target = lineAfterEdits(numberedEdits, line);
       const cell = target === null ? undefined : cells[target];
       const isComposingIn = isComposing && cell === document.activeElement;
-      if (cell && cell.textContent === text && !isComposingIn) {
-        setMarkup(cell, html);
-      }
-    }
-  }
-
-  /** Replaces a cell's markup, keeping the caret or selection in it. */
-  function setMarkup(cell, html) {
-    const selection = window.getSelection();
-    const isSelectedIn = selection && selection.rangeCount > 0 && cell.contains(selection.anchorNode) && cell.contains(selection.focusNode);
-    const anchor = isSelectedIn ? textOffset(cell, selection.anchorNode, selection.anchorOffset) : 0;
-    const focus = isSelectedIn ? textOffset(cell, selection.focusNode, selection.focusOffset) : 0;
-    cell.innerHTML = html;
-    if (isSelectedIn) {
-      const from = textPosition(cell, anchor);
-      const to = textPosition(cell, focus);
-      selection.setBaseAndExtent(from.node, from.offset, to.node, to.offset);
-    }
+      return cell && cell.textContent === text && !isComposingIn ? [{ cell, html }] : [];
+    });
+    replaceMarkup(replacements);
   }
 
   window.addEventListener("message", (event) => {
@@ -748,7 +758,9 @@
     if (!update || update.page !== page) {
       return;
     }
-    if (update.type === "redrawing") {
+    if (update.type === "unlock") {
+      unlock();
+    } else if (update.type === "redrawing") {
       // Sent after the held-back edit, so the host draws the new page with it; the caret is taken before
       // the result turns inert and loses it.
       const caret = resultCaret();
@@ -758,6 +770,8 @@
       applyLayout(update.data);
     } else if (update.type === "highlight") {
       applyHighlight(update);
+    } else if (update.type === "recolor") {
+      recolorPanes(update.panes);
     }
   });
 
@@ -849,14 +863,6 @@
     return side < 0 ? 0 : side > 0 ? cell.textContent.length : textOffset(cell, node, offset);
   }
 
-  /** How many characters of a cell come before a DOM position inside it. */
-  function textOffset(cell, node, offset) {
-    const range = document.createRange();
-    range.selectNodeContents(cell);
-    range.setEnd(node, offset);
-    return range.toString().length;
-  }
-
   /** Whether the selection runs from one result line into another. */
   function isSelectionAcrossLines() {
     const selected = selectedLines();
@@ -891,20 +897,6 @@
     const selection = window.getSelection();
     selection.removeAllRanges();
     selection.addRange(range);
-  }
-
-  /** The DOM position `offset` characters into a cell; its end when the cell is shorter. */
-  function textPosition(cell, offset) {
-    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
-    let remaining = Math.max(0, offset);
-    while (walker.nextNode()) {
-      const node = walker.currentNode;
-      if (remaining <= node.textContent.length) {
-        return { node, offset: remaining };
-      }
-      remaining -= node.textContent.length;
-    }
-    return { node: cell, offset: cell.childNodes.length };
   }
 
   // --- wiring ---
@@ -942,9 +934,17 @@
     navigation = { index: 0, top: scrollers.result.scrollTop };
     syncFrom("result");
   }
-  seedBrowserHistory();
-  placeStepCaret();
+  const enableEditing = disableEditing();
+
+  function unlock() {
+    isLocked = false;
+    enableEditing();
+    seedBrowserHistory();
+    placeStepCaret();
+    heldSteps.splice(0).forEach(stepHistory);
+  }
 
   drawOverview();
   scheduleDraw();
+  send({ type: "ready" });
 })();

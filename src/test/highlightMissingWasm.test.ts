@@ -16,19 +16,14 @@ describe("TextMateHighlighter without its regex engine", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
   });
 
-  it("falls back to unstyled text and reports the problem", async () => {
-    const problems: string[] = [];
+  it("fails naming the engine", async () => {
     const highlighter = new TextMateHighlighter({
       wasmPath: path.join(FIXTURES, "missing.wasm"),
       grammars: [{ scopeName: "source.demo", path: path.join(FIXTURES, "demo.tmLanguage.json") }],
       theme: UNTHEMED,
-      onProblem: (message) => problems.push(message),
     });
 
-    const highlighted = await highlighter.highlight("let a = 1;", "source.demo");
-
-    expect(highlighted.lines).toEqual([[{ length: 10, styleIndex: 0 }]]);
-    expect(problems.join("\n")).toContain("regex engine");
+    await expect(highlighter.highlight("let a = 1;", "source.demo")).rejects.toThrow("Cannot load the regex engine");
   });
 
   it("retries loading the engine on the next highlight after a failed load", async () => {
@@ -38,12 +33,11 @@ describe("TextMateHighlighter without its regex engine", () => {
       grammars: [{ scopeName: "source.demo", path: path.join(FIXTURES, "demo.tmLanguage.json") }],
       theme: { settings: [{ scope: "keyword", settings: { foreground: "#123456" } }] },
     });
-    const missing = await highlighter.highlight("let", "source.demo");
+    await expect(highlighter.highlight("let", "source.demo")).rejects.toThrow("Cannot load the regex engine");
 
     await copyFile(path.join(__dirname, "..", "..", "node_modules", "vscode-oniguruma", "release", "onig.wasm"), wasmPath);
     const highlighted = await highlighter.highlight("let", "source.demo");
 
-    expect(missing.styles).toHaveLength(1);
     expect(highlighted.styles).toContainEqual({ color: "#123456", fontStyle: 0 });
   });
 });

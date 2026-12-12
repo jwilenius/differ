@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const MEDIA_ROOT = path.join(__dirname, "..", "..", "media");
 const GEOMETRY_SOURCE = fs.readFileSync(path.join(MEDIA_ROOT, "diffGeometry.js"), "utf8");
-/** The page loads the geometry and the overview ruler first; the scripts share one global scope. */
-const CLIENT_SOURCE = [GEOMETRY_SOURCE, ...["overviewRuler.js", "diff.js"].map((name) => fs.readFileSync(path.join(MEDIA_ROOT, name), "utf8"))].join("\n");
+/** The scripts of the page in its order, without the tooltips; they share one global scope. */
+const CLIENT_SOURCE = [GEOMETRY_SOURCE, ...["overviewRuler.js", "codeCells.js", "diff.js"].map((name) => fs.readFileSync(path.join(MEDIA_ROOT, name), "utf8"))].join("\n");
 
 interface Anchor {
   readonly base: number;
@@ -279,6 +279,8 @@ class FakeElement {
   children: unknown[] = [];
   /** A scroller's `.line` rows. */
   rows: FakeRow[] = [];
+  /** A scroller's `.code` cells. */
+  cells: { innerHTML: string }[] = [];
   private readonly listeners = new Map<string, Listener[]>();
 
   get scrollTop(): number {
@@ -310,8 +312,8 @@ class FakeElement {
     return { getBoundingClientRect: () => ({ height: 20 }) };
   }
 
-  querySelectorAll(): FakeRow[] {
-    return this.rows;
+  querySelectorAll(selector: string): unknown[] {
+    return selector === ".code" ? this.cells : this.rows;
   }
 
   replaceChildren(...children: unknown[]): void {
@@ -374,6 +376,8 @@ function startClient(blocks: readonly ClientBlock[] = BLOCKS, start: ClientStart
     "file-step",
     "current-base",
     "current-result",
+    "base-styles",
+    "result-styles",
     "overview",
     // The renderer writes no change number when there are no differences.
     ...(blocks.length > 0 ? ["current-number"] : []),
@@ -394,6 +398,8 @@ function startClient(blocks: readonly ClientBlock[] = BLOCKS, start: ClientStart
   const rows = { base: rowsOf("base", BASE_LINES), result: rowsOf("result", RESULT_LINES) };
   elements["scroll-base"].rows = rows.base;
   elements["scroll-result"].rows = rows.result;
+  elements["scroll-base"].cells = rows.base.map(() => ({ innerHTML: "plain" }));
+  elements["scroll-result"].cells = rows.result.map(() => ({ innerHTML: "plain" }));
   const document = Object.assign(new FakeElement(), {
     title: start.title ?? "app.ts (a ↔ b)",
     getElementById: (id: string) => elements[id] ?? null,
@@ -403,7 +409,7 @@ function startClient(blocks: readonly ClientBlock[] = BLOCKS, start: ClientStart
   const messages: unknown[] = [];
   let frames: (() => void)[] = [];
   let state = start.state;
-  const window = new FakeElement();
+  const window = Object.assign(new FakeElement(), { getSelection: () => null });
 
   vm.runInNewContext(CLIENT_SOURCE, {
     document,
@@ -750,6 +756,61 @@ describe("diff client current change", () => {
     const classes = (elements.connectors.children as FakeElement[]).map((path) => path.attributes.class);
     // The third block is below the 100px viewport, so it has no ribbon.
     expect(classes).toEqual(["conn conn-deleted conn-current", "conn conn-added"]);
+  });
+});
+
+describe("diff client recoloring", () => {
+  const recolor = (page: number): object => ({
+    type: "recolor",
+    page,
+    panes: [
+      { pane: "base", styles: "base rules", lines: [] },
+      { pane: "result", styles: "result rules", lines: [{ line: 14, html: "<span>coloured</span>" }] },
+    ],
+  });
+
+  it("colours the lines in place, keeping the scroll offset and the marked change", () => {
+    const { elements, document, window, messages } = startClient();
+    document.fire("keydown", { key: "F7" });
+    const { scrollTop } = elements["scroll-result"];
+    const marked = markedRows(elements, "result");
+
+    window.fire("message", { data: recolor(PAGE) });
+
+    expect(elements["scroll-result"].cells.map((cell) => cell.innerHTML)).toEqual([...Array<string>(14).fill("plain"), "<span>coloured</span>"]);
+    expect([elements["base-styles"].textContent, elements["result-styles"].textContent]).toEqual(["base rules", "result rules"]);
+    expect(elements["scroll-result"].scrollTop).toBe(scrollTop);
+    expect(markedRows(elements, "result")).toEqual(marked);
+    expect(messages).toEqual([{ type: "ready", page: PAGE }]);
+  });
+
+  it("ignores colours meant for a page it replaced", () => {
+    const { elements, window } = startClient();
+
+    window.fire("message", { data: recolor(PAGE - 1) });
+
+    expect(elements["scroll-result"].cells[14].innerHTML).toBe("plain");
+  });
+
+  it("lays wrapped rows out again, as bold text may wrap differently, keeping the line at the top", () => {
+    const { elements, rows, window } = startClient();
+    const result = elements["scroll-result"];
+    elements["wrap-lines"].checked = true;
+    elements["wrap-lines"].fire("change");
+    result.scrollTop = 5 * 20;
+    rows.result[0].wrappedHeight = 60;
+
+    window.fire("message", { data: recolor(PAGE) });
+
+    expect(result.scrollTop).toBe(60 + 4 * 20);
+  });
+
+  it("measures no row while lines do not wrap", () => {
+    const { rows, window } = startClient();
+
+    window.fire("message", { data: recolor(PAGE) });
+
+    expect(rows.result.every((row) => row.measurements === 0)).toBe(true);
   });
 });
 

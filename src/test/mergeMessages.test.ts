@@ -16,6 +16,7 @@ describe("parseMergeMessage", () => {
     { type: "cancel", page: 1 },
     { type: "undo", page: 1 },
     { type: "redo", page: 1 },
+    { type: "ready", page: 1 },
     { type: "redrawReady", page: 1, caret: null },
     { type: "redrawReady", page: 1, caret: { line: 3, column: 0 } },
   ])("accepts $type", (message) => {

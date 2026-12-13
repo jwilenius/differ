@@ -104,12 +104,15 @@ button.tool.text-only {
   z-index: 1;
   flex: none;
   display: flex;
-  background: var(--vscode-editor-background);
+  --gutter-background: var(--vscode-editor-background);
+  background: var(--gutter-background);
 }
 
 .pane-left .gutter {
   right: 0;
   border-left: 1px solid var(--divider);
+  /* Cover fractional clipping at the edge without extending the scroll range. */
+  box-shadow: 1px 0 var(--gutter-background);
 }
 
 .pane-right .gutter {
@@ -166,22 +169,26 @@ button.act:hover {
 
 .line.chg-conflict .gutter,
 .pane-result .line.chg-conflict .num {
-  background: var(--chg-conflict-strong);
+  --gutter-background: var(--chg-conflict-strong);
+  background: var(--gutter-background);
 }
 
 .line.chg-modified .gutter,
 .pane-result .line.chg-modified .num {
-  background: var(--chg-modified-strong);
+  --gutter-background: var(--chg-modified-strong);
+  background: var(--gutter-background);
 }
 
 .line.chg-added .gutter,
 .pane-result .line.chg-added .num {
-  background: var(--chg-added-strong);
+  --gutter-background: var(--chg-added-strong);
+  background: var(--gutter-background);
 }
 
 .line.chg-deleted .gutter,
 .pane-result .line.chg-deleted .num {
-  background: var(--chg-deleted-strong);
+  --gutter-background: var(--chg-deleted-strong);
+  background: var(--gutter-background);
 }
 
 .chg-conflict .word {

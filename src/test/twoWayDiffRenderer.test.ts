@@ -57,7 +57,7 @@ interface RenderedLine {
 /** The pane's `index`th line (0-based): its class list and inner markup. */
 function lineOf(html: string, side: "base" | "result", index: number): RenderedLine {
   const pane = html.split(`id="scroll-${side}"`)[1].split(`id="scroll-result"`)[0];
-  const lines = [...pane.matchAll(/<div class="(line(?: [^"]*)?)">(.*?)<\/div>/g)];
+  const lines = [...pane.matchAll(/<div class="(line(?: [^"]*)?)">(.*?)<\/div>/gs)];
   return { classes: lines[index][1], markup: lines[index][2] };
 }
 
@@ -277,8 +277,8 @@ describe("HtmlTwoWayDiffRenderer", () => {
       expect(numberTooltip("base", 0)).toBe("Line 1");
       expect(numberTooltip("base", 1)).toBe("Line 2, in difference 1 of 3 (modified)");
       expect(numberTooltip("base", 3)).toBe("Line 4, in difference 2 of 3 (deleted)");
-      expect(numberTooltip("result", 3)).toBe("Line 4");
-      expect(numberTooltip("result", 4)).toBe("Line 5, in difference 3 of 3 (added)");
+      expect(numberTooltip("result", 3)).toBe("Line 4\nRight-click to copy its path");
+      expect(numberTooltip("result", 4)).toBe("Line 5, in difference 3 of 3 (added)\nRight-click to copy its path");
     });
 
     it("offers an unchecked Wrap lines checkbox with a tooltip just before the status", () => {

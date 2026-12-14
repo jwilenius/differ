@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as vscode from "vscode";
 import type { HighlightOptions } from "../highlight/textMateHighlighter";
-import { TwoWayDiffPanels, type FileStepResult, type TwoWayDiffRequest } from "../host/vscode/twoWayDiffPanel";
+import { DIFF_PAGE_CHANGED_MESSAGE, TwoWayDiffPanels, type FileStepResult, type TwoWayDiffRequest } from "../host/vscode/twoWayDiffPanel";
 import { HIGHLIGHT_TIMEOUT_MS, TOKENIZE_TIME_BUDGET_MS, type TextHighlighter } from "../host/vscode/viewHighlighting";
 import type { HighlightedText } from "../model/syntaxTokens";
 import { ControlledHighlighter, RED as RED_COLOR, type ControlledRun } from "./controlledHighlighter";
@@ -893,6 +893,104 @@ describe("TwoWayDiffPanels", () => {
       await settle();
 
       expect(vscodeMock.shownDocuments).toEqual([]);
+      expect(vscodeMock.messages).toEqual([]);
+    });
+  });
+
+  describe("copying the path of a right-side line from its number's context menu", () => {
+    const FILE = vscode.Uri.file("/home/ada/project/src/app.ts");
+    const RIGHT_SIDE = { ...request().result, text: "a\nb\nc\n" };
+
+    beforeEach(() => void (vscodeMock.clipboardText = "kept"));
+
+    /** What VS Code passes to the menu item of line `lineNumber` of the shown page. */
+    function menuTarget(lineNumber: unknown, page: unknown = shownPage()): Record<string, unknown> {
+      return { webview: "jwDiffer.twoWayDiff", webviewSection: "resultLineNumber", page, lineNumber, preventDefaultContextMenuItems: true };
+    }
+
+    async function opened(changes: Partial<TwoWayDiffRequest> = { result: RIGHT_SIDE, workingCopy: FILE }): Promise<TwoWayDiffPanels> {
+      const diffPanels = panels(highlighter(() => Promise.resolve(BLUE)));
+      await diffPanels.open(request(changes));
+      return diffPanels;
+    }
+
+    it("copies the absolute path in the checkout and the line number the pane shows", async () => {
+      const diffPanels = await opened();
+
+      await diffPanels.copyLinePath(menuTarget(3));
+
+      expect(vscodeMock.clipboardText).toBe(`${FILE.fsPath}:3`);
+      expect(vscodeMock.messages).toEqual([]);
+    });
+
+    it("copies the numbers of the first line and of the empty line after the last line break, which the pane shows too", async () => {
+      const diffPanels = await opened();
+
+      const copied: string[] = [];
+      for (const lineNumber of [1, 4]) {
+        await diffPanels.copyLinePath(menuTarget(lineNumber));
+        copied.push(vscodeMock.clipboardText);
+      }
+
+      expect(copied).toEqual([`${FILE.fsPath}:1`, `${FILE.fsPath}:4`]);
+    });
+
+    it("still copies from a page a color theme change redrew under the open menu", async () => {
+      const diffPanels = await opened();
+      const target = menuTarget(2);
+
+      changeColorThemeKind(ColorThemeKind.Light);
+      await settle();
+      await diffPanels.copyLinePath(target);
+
+      expect(vscodeMock.clipboardText).toBe(`${FILE.fsPath}:2`);
+    });
+
+    it("copies nothing and explains why once the tab shows another comparison", async () => {
+      const diffPanels = await opened();
+      const target = menuTarget(2);
+      await diffPanels.open(request({ result: RIGHT_SIDE, workingCopy: vscode.Uri.file("/home/ada/project/src/other.ts") }));
+
+      await diffPanels.copyLinePath(target);
+
+      expect(vscodeMock.clipboardText).toBe("kept");
+      expect(vscodeMock.messages).toEqual([{ level: "information", text: DIFF_PAGE_CHANGED_MESSAGE }]);
+    });
+
+    it("copies nothing and explains why when the right side deletes the file", async () => {
+      const diffPanels = await opened({ result: { ...RIGHT_SIDE, text: "", path: "" } });
+
+      await diffPanels.copyLinePath(menuTarget(1));
+
+      expect(vscodeMock.clipboardText).toBe("kept");
+      expect(vscodeMock.messages).toEqual([{ level: "information", text: "The right side deletes this file, so its lines have no path to copy." }]);
+    });
+
+    it.each([
+      ["a line before the first", 0],
+      ["a line after the last", 5],
+      ["a fractional line", 1.5],
+      ["a line that is no number", "2"],
+    ])("ignores %s", async (_name, lineNumber) => {
+      const diffPanels = await opened();
+
+      await diffPanels.copyLinePath(menuTarget(lineNumber));
+
+      expect(vscodeMock.clipboardText).toBe("kept");
+      expect(vscodeMock.messages).toEqual([]);
+    });
+
+    it.each([
+      ["no target, as from a key binding", undefined],
+      ["another webview section", { webviewSection: "changedFile", page: 1, lineNumber: 2 }],
+      ["a page that is no number", { webviewSection: "resultLineNumber", page: "1", lineNumber: 2 }],
+      ["a resource URI, as other menus pass", FILE],
+    ])("ignores %s", async (_name, target) => {
+      const diffPanels = await opened();
+
+      await diffPanels.copyLinePath(target);
+
+      expect(vscodeMock.clipboardText).toBe("kept");
       expect(vscodeMock.messages).toEqual([]);
     });
   });

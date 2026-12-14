@@ -92,6 +92,11 @@
         "command": "jwDiffer.copyHistoryFileRelativePath",
         "title": "Copy Relative Path",
         "category": "jw-differ"
+      },
+      {
+        "command": "jwDiffer.copyDiffLinePath",
+        "title": "Copy Path with Line Number",
+        "category": "jw-differ"
       }
     ],
     "viewsContainers": {
@@ -195,6 +200,11 @@
           "command": "jwDiffer.copyHistoryFileRelativePath",
           "when": "webviewId == 'jwDiffer.history' && webviewSection == 'changedFile'",
           "group": "copy@2"
+        },
+        {
+          "command": "jwDiffer.copyDiffLinePath",
+          "when": "webviewId == 'jwDiffer.twoWayDiff' && webviewSection == 'resultLineNumber'",
+          "group": "copy@1"
         }
       ],
       "commandPalette": [
@@ -232,6 +242,10 @@
         },
         {
           "command": "jwDiffer.copyHistoryFileRelativePath",
+          "when": "false"
+        },
+        {
+          "command": "jwDiffer.copyDiffLinePath",
           "when": "false"
         }
       ]

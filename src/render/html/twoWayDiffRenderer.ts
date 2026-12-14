@@ -104,7 +104,8 @@ const SIDE_NAMES: Readonly<Record<PaneSide, string>> = { base: "Left side", resu
  * status `#status` holds that change's 1-based number, which the client keeps up
  * to date along with the status's tooltip. The `#wrap-lines` checkbox, rendered
  * clear, wraps long lines in both panes; the client keeps the choice in the
- * webview state.
+ * webview state. A right-click on a `.num` of the result pane gives it, from its
+ * `data-number`, the `data-vscode-context` of the menu item copying its path.
  */
 export class HtmlTwoWayDiffRenderer {
   render(input: TwoWayDiffInput, context: TwoWayDiffRenderContext): string {
@@ -264,15 +265,16 @@ function renderLine(pane: PaneInput, index: number): string {
   ].filter(Boolean).join(" ");
   const code = renderLineCode(pane.side, pane, index);
   // diff.css draws the number, which keeps it out of the page text that VS Code's find widget searches.
-  const number = `<span class="num" data-number="${index + 1}" data-tooltip="${describeLine(index + 1, difference, pane.differenceCount)}"></span>`;
+  const number = `<span class="num" data-number="${index + 1}" data-tooltip="${describeLine(pane, index + 1, difference)}"></span>`;
   const content = pane.side === "base" ? `<span class="code">${code}</span>${number}` : `${number}<span class="code">${code}</span>`;
 
   return `<div class="${classes}">${content}</div>`;
 }
 
-/** A line number's tooltip: the line, and the difference it is part of. */
-function describeLine(number: number, difference: LineDifference | undefined, differenceCount: number): string {
-  return difference === undefined
+/** A line number's tooltip: the line, the difference it is part of, and the right side's copy menu. */
+function describeLine(pane: PaneInput, number: number, difference: LineDifference | undefined): string {
+  const line = difference === undefined
     ? `Line ${number}`
-    : `Line ${number}, in difference ${difference.number} of ${differenceCount} (${difference.kind})`;
+    : `Line ${number}, in difference ${difference.number} of ${pane.differenceCount} (${difference.kind})`;
+  return pane.side === "result" ? `${line}\nRight-click to copy its path` : line;
 }

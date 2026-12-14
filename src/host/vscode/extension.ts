@@ -19,6 +19,7 @@ const REFRESH_HISTORY_COMMAND = "jwDiffer.refreshHistory";
 const CYCLE_HIGHLIGHT_COMMAND = "jwDiffer.cycleHighlightSelectedChanges";
 const COPY_HISTORY_FILE_PATH_COMMAND = "jwDiffer.copyHistoryFilePath";
 const COPY_HISTORY_FILE_RELATIVE_PATH_COMMAND = "jwDiffer.copyHistoryFileRelativePath";
+const COPY_DIFF_LINE_PATH_COMMAND = "jwDiffer.copyDiffLinePath";
 const RESOLVE_CONFLICTS_COMMAND = "jwDiffer.resolveConflicts";
 const RESOLVE_CONFLICT_IN_FILE_COMMAND = "jwDiffer.resolveConflictInFile";
 const HISTORY_OUTPUT_CHANNEL = "jw-differ History";
@@ -241,6 +242,7 @@ function activateHistory(context: vscode.ExtensionContext, { mediaRoot, highligh
     vscode.commands.registerCommand(CYCLE_HIGHLIGHT_COMMAND, () => selectionHighlights.cycleMode()),
     vscode.commands.registerCommand(COPY_HISTORY_FILE_PATH_COMMAND, (target: unknown) => view.copyFilePath(target, "absolute")),
     vscode.commands.registerCommand(COPY_HISTORY_FILE_RELATIVE_PATH_COMMAND, (target: unknown) => view.copyFilePath(target, "relative")),
+    vscode.commands.registerCommand(COPY_DIFF_LINE_PATH_COMMAND, (target: unknown) => diffPanels.copyLinePath(target)),
     registerScmChangeCommands(diffPanels, (message) => log.appendLine(message)),
   );
 }

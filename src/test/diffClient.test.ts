@@ -219,6 +219,8 @@ interface FakeEventInit {
   readonly clientY?: number;
   readonly button?: number;
   readonly pointerId?: number;
+  /** The element under the pointer. */
+  readonly target?: unknown;
 }
 
 type Listener = (event: FakeEventInit & { preventDefault(): void; stopPropagation(): void }) => void;
@@ -1128,6 +1130,39 @@ describe("diff client file steps", () => {
     const { elements } = startClient(BLOCKS, { files: BOTH_FILES, startAt: "last" });
 
     expect(elements["scroll-result"].scrollTop).toBe(9 * 20 - 25);
+  });
+});
+
+describe("diff client line number menu", () => {
+  /** An element of the page matching only `selector`, as its own `closest` finds it. */
+  function elementMatching(selector: string, dataset: Record<string, string>): { readonly dataset: Record<string, string>; closest(query: string): unknown } {
+    const element = { dataset, closest: (query: string): unknown => (query === selector ? element : null) };
+    return element;
+  }
+
+  it("gives a right-clicked right-side line number the context of the copy menu item, leaving the event to VS Code", () => {
+    const { document } = startClient();
+    const number = elementMatching("#scroll-result .num", { number: "12" });
+
+    const event = document.fire("contextmenu", { target: number });
+
+    expect(JSON.parse(number.dataset.vscodeContext)).toEqual({
+      webviewSection: "resultLineNumber",
+      page: PAGE,
+      lineNumber: 12,
+      preventDefaultContextMenuItems: true,
+    });
+    // VS Code's webview host reads the context from the window once the event bubbles there.
+    expect(event).toEqual({ isDefaultPrevented: false, isPropagationStopped: false });
+  });
+
+  it("leaves the menu anywhere else as it is", () => {
+    const { document } = startClient();
+    const code = elementMatching("#scroll-result .code", {});
+
+    document.fire("contextmenu", { target: code });
+
+    expect(code.dataset).toEqual({});
   });
 });
 

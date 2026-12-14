@@ -21,6 +21,10 @@ const COLOR_SETTINGS: readonly string[] = ["editor.tokenColorCustomizations"];
  * name.
  */
 const FILE_NAME_LANGUAGE_SCHEME = "jw-differ-file-name";
+/** `webviewSection` context key `diff.js` gives a right-side line number; the manifest shows the copy menu item there. */
+const RESULT_LINE_NUMBER_MENU_SECTION = "resultLineNumber";
+/** Shown when a line number's copy menu item was picked on a page that another comparison has since replaced. */
+export const DIFF_PAGE_CHANGED_MESSAGE = "This diff view has changed; copy the path again from the file it shows now.";
 
 /** One side of a comparison: its cached document, the text it serves, and how the header names it. */
 export interface DiffSide {
@@ -61,7 +65,10 @@ export interface TwoWayDiffRequest {
   readonly adjacentFiles?: AdjacentFiles;
   /** Defaults to the first change. */
   readonly startAt?: StartChange;
-  /** The right side's file in the working tree, which F4 opens; absent when the right side deletes the file. */
+  /**
+   * The right side's file in the working tree, which F4 opens and whose path a line number's menu copies; absent when
+   * the right side deletes the file.
+   */
   readonly workingCopy?: vscode.Uri;
 }
 
@@ -145,6 +152,32 @@ export class TwoWayDiffPanels implements vscode.Disposable {
     if (generation !== this.colorGeneration) {
       void this.refresh();
     }
+  }
+
+  /**
+   * Copies `<absolute path>:<line number>` for the right-side line number whose context menu item was picked; `target`
+   * is the context VS Code passes, which has no line when the command runs from elsewhere.
+   */
+  async copyLinePath(target: unknown): Promise<void> {
+    const line = parseResultLineMenuTarget(target);
+    if (line === null) {
+      return;
+    }
+    const shown = this.current;
+    if (shown?.page !== line.page) {
+      void vscode.window.showInformationMessage(DIFF_PAGE_CHANGED_MESSAGE);
+      return;
+    }
+    const { result, workingCopy } = shown.request;
+    const isShownLine = line.lineNumber <= result.text.split("\n").length;
+    if (!isShownLine) {
+      return;
+    }
+    if (workingCopy === undefined) {
+      void vscode.window.showInformationMessage("The right side deletes this file, so its lines have no path to copy.");
+      return;
+    }
+    await vscode.env.clipboard.writeText(`${workingCopy.fsPath}:${line.lineNumber}`);
   }
 
   dispose(): void {
@@ -455,6 +488,33 @@ function parsePanelMessage(raw: unknown): PanelMessage | null {
   }
   const isFileDirection = direction === "previous" || direction === "next";
   return type === "openAdjacentFile" && isFileDirection ? { type, direction, page } : null;
+}
+
+/** The right-side line number a context menu item was picked on, and the page that showed it. */
+interface ResultLineMenuTarget {
+  readonly page: number;
+  /** Counted from 1, as the pane shows it. */
+  readonly lineNumber: number;
+}
+
+/**
+ * Returns the line number a menu item was picked on, or null when `value` is not the context of one. VS Code adds its
+ * own keys, such as `webview`, so other fields are allowed.
+ */
+function parseResultLineMenuTarget(value: unknown): ResultLineMenuTarget | null {
+  if (typeof value !== "object" || value === null) {
+    return null;
+  }
+  const { webviewSection, page, lineNumber } = value as {
+    readonly webviewSection?: unknown;
+    readonly page?: unknown;
+    readonly lineNumber?: unknown;
+  };
+  if (webviewSection !== RESULT_LINE_NUMBER_MENU_SECTION || typeof page !== "number") {
+    return null;
+  }
+  const isLineNumber = typeof lineNumber === "number" && Number.isInteger(lineNumber) && lineNumber >= 1;
+  return isLineNumber ? { page, lineNumber } : null;
 }
 
 /**

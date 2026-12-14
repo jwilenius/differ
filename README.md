@@ -220,6 +220,9 @@ _One commit's changes to `src/inventory.ts`: added lines green, modified lines b
   The line follows later commits and unsaved edits to wherever it is now, or the nearest line if it is gone.
   A file deleted on the right side, or since deleted or renamed in the working tree, gets a short message instead.
   F4 elsewhere in VS Code is unchanged.
+- Right-click a line number on the right side and choose **Copy Path with Line Number** to copy the file's absolute path and that number, such as `/home/ada/project/src/inventory.cpp:841`.
+  The number is the one the right side shows, which can differ from the line's number in your working tree when the right side is a commit or the index.
+  A file deleted on the right side gets a short message instead.
 - Syntax coloring uses the grammars of your installed VS Code extensions and the active color theme (including `editor.tokenColorCustomizations` → `textMateRules`), and follows theme changes.
   Semantic coloring from language servers is not applied, so some identifiers can differ slightly from the editor.
   Files over 500 000 characters, or that take more than about 2 seconds to color, are shown partly or wholly uncolored.

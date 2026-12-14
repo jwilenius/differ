@@ -573,6 +573,21 @@
     navigateByKey(event.shiftKey ? -1 : 1);
   });
 
+  // VS Code's webview host reads `data-vscode-context` when this event bubbles up to the window, after this listener, so
+  // only a right-clicked line number needs the attribute. The host command checks the page and the line number again.
+  document.addEventListener("contextmenu", (event) => {
+    const number = event.target.closest("#scroll-result .num");
+    if (number === null) {
+      return;
+    }
+    number.dataset.vscodeContext = JSON.stringify({
+      webviewSection: "resultLineNumber",
+      page,
+      lineNumber: Number(number.dataset.number),
+      preventDefaultContextMenuItems: true,
+    });
+  });
+
   for (const button of [document.getElementById("prev"), document.getElementById("next")]) {
     button.disabled = data.blocks.length === 0;
     if (button.disabled) {

@@ -18,6 +18,18 @@
     "SCM Providers",
     "Other"
   ],
+  "keywords": [
+    "git",
+    "diff",
+    "merge",
+    "merge conflict",
+    "three-way merge",
+    "intellij",
+    "jetbrains",
+    "commit history",
+    "compare commits",
+    "cherry-pick"
+  ],
   "main": "./dist/extension.js",
   "activationEvents": [
     "onStartupFinished"

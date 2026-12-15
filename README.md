@@ -1,5 +1,8 @@
 # jw-differ
 
+[![Visual Studio Marketplace version](https://vsmarketplacebadges.dev/version-short/jwilenius.jw-differ.svg)](https://marketplace.visualstudio.com/items?itemName=jwilenius.jw-differ)
+[![Visual Studio Marketplace installs](https://vsmarketplacebadges.dev/installs-short/jwilenius.jw-differ.svg)](https://marketplace.visualstudio.com/items?itemName=jwilenius.jw-differ)
+
 IntelliJ-style Git commit diff viewer and three-way merge conflict resolver for VS Code.
 
 > [!NOTE]
@@ -461,6 +464,11 @@ Typing `jwDiffer.` inside `workbench.colorCustomizations` lists the ids with the
 A `[<theme>]` key must name the theme as the running VS Code does.
 VS Code 1.146 names its built-in themes `Light Modern`, `Dark Modern`, `Light+`, `Dark+`; older releases such as 1.90 name them `Default Light Modern`, `Default Dark Modern`, `Default Light+`, `Default Dark+`.
 VS Code 1.146 still accepts the old names in `workbench.colorTheme`, but not in `[<theme>]` keys.
+
+## Install from the Marketplace
+
+Install [jw-differ from the Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=jwilenius.jw-differ), or search for `jw-differ` in VS Code's Extensions view.
+You can also run `code --install-extension jwilenius.jw-differ`.
 
 ## Install from GitHub Releases
 

@@ -133,6 +133,28 @@ _**Staged changes** and **Unstaged changes** selected together replay on HEAD, S
 
 ### Comparison base
 
+Example history, newest at the top:
+
+```text
+C10
+C9
+C8
+...
+C1
+origin/main
+```
+
+- Select C8 and C9: the base is C7, the commit just below the oldest selected one.
+  The left side is the files at C7, so it includes C1 to C7; the right side is C9's files.
+  The diff shows only what C8 and C9 changed, and nothing from C10.
+- Select C7 and C9: the base is C6.
+  The right side is C6 plus the changes of C7 and C9, without C8, so the diff shows C7 and C9 but not C8.
+- If C9 changes lines that C8 also changed, C9 may not apply without C8.
+  Replay then stops at C9 and lists the conflicting files, and no diff is shown; add C8 to the selection.
+- To compare against something else, such as `origin/main`, type it in the **Base:** row's "Commit, branch or tag" box and press **Pin**.
+
+The rules:
+
 - **Automatic** (default): the parent of the earliest selected commit, or the empty tree when that is the root commit.
   The ancestry decides "earliest", not table order or dates.
   The toolbar shows the resolved hash and subject.
@@ -151,7 +173,6 @@ _**Staged changes** and **Unstaged changes** selected together replay on HEAD, S
   Closing the diff tab, or a selection that no longer lists the file, clears the mark and the row's focus.
 - If a selected commit depends on a commit you left out and cannot be applied, replay stops at that commit and lists the conflicting paths.
   No partial result is shown; change the selection or base and it retries.
-- Example: on `A ← B ← C ← D`, where B adds `b.txt`, C adds `c.txt` and D adds `d.txt`, selecting B and D compares against A and shows only `b.txt` and `d.txt`.
 - Opened diffs are snapshots: changing the selection later does not alter a diff that is already open.
 
 ### Highlighting selected changes in editors

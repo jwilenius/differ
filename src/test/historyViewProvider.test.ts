@@ -2113,9 +2113,9 @@ describe("HistoryViewProvider", () => {
     view = createFakeWebviewView();
     provider.resolveWebviewView(view);
     loadDocument(view);
-    await settle();
 
-    expect(shownHtml(view)).toContain("Git executable was not found.");
+    // The default nested repository scan reads the real file system, which `settle` does not wait for.
+    await vi.waitFor(() => expect(shownHtml(view)).toContain("Git executable was not found."));
   });
 
   it("adds a repository chosen from the folder picker", async () => {

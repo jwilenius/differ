@@ -14,6 +14,9 @@ import {
   publish,
 } from "./historyClientFixture";
 
+/** Stops a stalled test only: a page of thousands of branches takes seconds to open on a busy machine. */
+const LARGE_PAGE_TEST_TIMEOUT_MS = 30_000;
+
 interface FuzzyMatch {
   readonly isFuzzyMatch: (...args: unknown[]) => boolean;
   readonly fuzzyMatchRanges: (...args: unknown[]) => unknown;
@@ -335,7 +338,7 @@ describe("history branch filter", () => {
     list.dispatch(new FakeEvent("scroll", list));
     expect(webview.branchOptions()).toHaveLength(300);
     expect(webview.element("history-branch-option-0").getAttribute("aria-setsize")).toBe("5002");
-  });
+  }, LARGE_PAGE_TEST_TIMEOUT_MS);
 
   it("tests each offered branch once per query and marks only the shown options", () => {
     const many = Array.from({ length: 10_000 }, (_, index) => ({ kind: "remoteBranch" as const, name: `origin/feature-${index}`, oid: A }));

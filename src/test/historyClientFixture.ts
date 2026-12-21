@@ -371,7 +371,7 @@ export class FakeElement extends FakeEventTarget {
   }
 
   querySelector(selector: string): FakeElement | null {
-    return this.querySelectorAll(selector)[0] ?? null;
+    return findDescendant(this, (element) => element.matches(selector));
   }
 
   descendants(): FakeElement[] {
@@ -483,7 +483,7 @@ class FakeDocument extends FakeElement {
   }
 
   getElementById(id: string): FakeElement | null {
-    return this.descendants().find((element) => element.id === id) ?? null;
+    return findDescendant(this, (element) => element.id === id);
   }
 
   createElement(tagName: string): FakeElement {
@@ -493,6 +493,22 @@ class FakeDocument extends FakeElement {
   createElementNS(_namespace: string, tagName: string): FakeElement {
     return this.createElement(tagName);
   }
+}
+
+/**
+ * The first match below `root` in document order. Stops there and lists nothing: clients look up elements on every key
+ * press, in pages of thousands of them.
+ */
+function findDescendant(root: FakeElement, isMatch: (element: FakeElement) => boolean): FakeElement | null {
+  for (const node of root.childNodes) {
+    if (node instanceof FakeElement) {
+      const found = isMatch(node) ? node : findDescendant(node, isMatch);
+      if (found) {
+        return found;
+      }
+    }
+  }
+  return null;
 }
 
 /** A panel 800 × 600 for the branch list to be placed in. */

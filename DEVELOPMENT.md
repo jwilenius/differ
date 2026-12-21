@@ -25,7 +25,7 @@ Dev tools run in CI next to the publish credentials, so the OSV malware check an
 
 Tests run Git with only `src/test/fixtures/gitconfig` and no inherited `GIT_*` variables (`src/test/gitTestEnvironment.ts`), so machine or user Git configuration cannot change results.
 
-The [Dependency check](https://github.com/jwilenius/differ/actions/workflows/dependency-check.yml) workflow runs `check:deps:all` and the registry signature check every Monday at 06:23 UTC, and on demand, because packages are often reported malicious only days after release.
+The [Weekly scheduled dependency check](https://github.com/jwilenius/differ/actions/workflows/dependency-check.yml) workflow runs `check:deps:all` and the registry signature check every Monday at 06:23 UTC, and on demand, because packages are often reported malicious only days after release.
 GitHub sends failure notifications to the user who created the workflow or last changed its schedule.
 In a public repository GitHub disables the schedule after 60 days without repository activity; re-enable it on the workflow's page.
 

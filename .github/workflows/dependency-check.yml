@@ -1,4 +1,4 @@
-name: Dependency check
+name: Weekly scheduled dependency check
 
 # Packages are often reported malicious days after release, so recheck the locked versions weekly, not only on push.
 on:
@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   check:
+    name: Audit locked npm packages
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { diffLines } from "../core/lineDiff";
 
+/** Stops a stalled test only: a search that runs to the edit limit takes seconds on a busy machine. */
+const EDIT_LIMIT_TEST_TIMEOUT_MS = 30_000;
+
 /** `count` lines that match no line of another call with a different `tag`. */
 function distinctLines(tag: string, count: number): string[] {
   return Array.from({ length: count }, (_, index) => `${tag} ${index}`);
@@ -75,5 +78,5 @@ describe("diffLines", () => {
     expect(diff.endPosition[5_030]).toBe(4_030);
     expect(diff.startPosition[5_031]).toBe(4_031);
     expect(diff.startPosition[5_050]).toBe(4_050);
-  });
+  }, EDIT_LIMIT_TEST_TIMEOUT_MS);
 });

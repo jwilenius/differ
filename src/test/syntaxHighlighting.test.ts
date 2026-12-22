@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BUILD_TIMEOUT_MS, SyntaxHighlighting } from "../host/vscode/syntaxHighlighting";
 import type { HighlightedText } from "../model/syntaxTokens";
 import {
@@ -465,13 +465,18 @@ describe("SyntaxHighlighting", () => {
     };
     vscodeMock.extensions = [GRAMMAR_EXTENSION, hungTheme, THEME_EXTENSION];
     vscodeMock.configuration.set("workbench.colorTheme", "Hung");
-    const timed = new SyntaxHighlighting(WASM_PATH, DEFAULT_THEMES_DIRECTORY, DEFAULT_GRAMMARS_DIRECTORY, (message) => problems.push(message), 50);
+    const timed = new SyntaxHighlighting(WASM_PATH, DEFAULT_THEMES_DIRECTORY, DEFAULT_GRAMMARS_DIRECTORY, (message) => problems.push(message));
+    // The hung build gives up as soon as its time is advanced; the retry, which reads real files, never runs out of time.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
     try {
-      await expect(timed.highlight("let", "demo")).rejects.toThrow("timed out");
+      const givingUp = expect(timed.highlight("let", "demo")).rejects.toThrow("timed out");
+      await vi.advanceTimersByTimeAsync(BUILD_TIMEOUT_MS);
+      await givingUp;
       vscodeMock.configuration.set("workbench.colorTheme", "Top Theme");
       expect(firstColors(await timed.highlight("let", "demo"))).toEqual(["#569CD6"]);
     } finally {
+      vi.useRealTimers();
       timed.dispose();
       // Unblocks the pending read so it does not hold a thread-pool worker.
       writeFileSync(fifo, "{}");

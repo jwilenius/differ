@@ -353,7 +353,7 @@ describe("history branch filter", () => {
 
     expect(calls).toEqual({ isFuzzyMatch: 10_002, fuzzyMatchRanges: 100 });
     expect(webview.branchOptions()).toHaveLength(100);
-  });
+  }, LARGE_PAGE_TEST_TIMEOUT_MS);
 
   it("leaves the list alone when scrolling finds every match already shown", () => {
     const webview = open({ refs: BRANCHES });

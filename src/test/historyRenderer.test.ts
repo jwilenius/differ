@@ -897,6 +897,26 @@ describe("HtmlHistoryRenderer tooltips", () => {
     expect(rowHtml(html, ROOT)).toContain('<span class="ref-label ref-tag" data-tooltip="Tag: v1">v1</span>');
   });
 
+  it("labels a commit with every ref that points at it, in the order the history lists them", () => {
+    const refs: HistoryData["refs"] = [
+      { kind: "tag", name: "v2", oid: MERGE },
+      { kind: "remoteBranch", name: "origin/main", oid: MERGE },
+      { kind: "tag", name: "v1", oid: ROOT },
+      { kind: "head", name: "HEAD", oid: MERGE },
+      { kind: "localBranch", name: "main", oid: MERGE },
+    ];
+
+    const html = render({ history: { ...history, refs } });
+
+    const labels = [...rowHtml(html, MERGE).matchAll(/<span class="ref-label [^"]+" data-tooltip="[^"]*">[^<]*<\/span>/g)].map((match) => match[0]);
+    expect(labels).toEqual([
+      '<span class="ref-label ref-tag" data-tooltip="Tag: v2">v2</span>',
+      '<span class="ref-label ref-remote" data-tooltip="Remote branch: origin/main">origin/main</span>',
+      '<span class="ref-label ref-head" data-tooltip="Detached HEAD">HEAD</span>',
+      '<span class="ref-label ref-local" data-tooltip="Local branch: main">main</span>',
+    ]);
+  });
+
   it("shows UTC dates with an explicit offset and unexpected dates as given", () => {
     const dated = (authoredDate: string): HistoryData => ({ ...history, commits: [{ ...commit(ROOT, "Initial", []), authoredDate }] });
 

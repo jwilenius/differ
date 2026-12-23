@@ -409,7 +409,12 @@ ${regions["history-details"]}
 function indexHistory(history: HistoryData): HistoryIndex {
   const refs = new Map<string, HistoryRef[]>();
   for (const ref of history.refs) {
-    refs.set(ref.oid, [...(refs.get(ref.oid) ?? []), ref]);
+    const commitRefs = refs.get(ref.oid);
+    if (commitRefs) {
+      commitRefs.push(ref);
+    } else {
+      refs.set(ref.oid, [ref]);
+    }
   }
   const commits = new Map(history.commits.map((commit) => [commit.oid, commit]));
   return { history, commits, refs };
